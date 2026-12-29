@@ -19,11 +19,28 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import { createPaneLayoutStore, allLeaves, type PaneLayoutState } from './pane-layout-store.ts'
+import { allLeaves, createPaneLayoutStore, focusedPaneIdOf, type PaneLayoutActions, type PaneLayoutState, type PaneStoreInstance } from './pane-layout-store.ts'
 import { PaneWorkspace, type PaneWorkspaceInjected } from './PaneWorkspace.tsx'
 import { ClosePaneButton, FullscreenPaneButton, SplitPaneButton, SplitVerticalButton } from './PaneButtons.tsx'
 import { en, zh, type PaneKey } from './locales.ts'
 import { mainSessionIdOf } from './session-model.ts'
+
+/**
+ * Close one pane, then hand the main view to the newly focused pane's Session.
+ * The pointerdown that preceded the close made the CLOSED pane's Session the
+ * main view (sidebar highlight), so re-select the remaining focused pane's.
+ */
+export function closePaneWithSync(
+  paneStore: PaneStoreInstance,
+  paneActions: PaneLayoutActions,
+  openSession: (sessionId: SessionId) => void,
+  paneId: string,
+): void {
+  paneActions.closePane(paneId)
+  const next = paneStore.getSnapshot()
+  const focused = allLeaves(next.root).find(leaf => leaf.id === focusedPaneIdOf(next))
+  if (focused?.sessionId != null) openSession(focused.sessionId)
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -68,14 +85,14 @@ export function apply(ctx: ClientContext): void {
   const startNewSession = (): void => {
     ctx.get('uiWorkspace')?.startSession()
   }
-  const operations: PaneWorkspaceInjected = { openSession, paneStore, paneActions, retainSession, startNewSession }
-
-  const focusedPaneId = (state: PaneLayoutState): string | undefined =>
-    state.focusedPaneId ?? allLeaves(state.root)[0]?.id
+  // Close a pane; the just-closed pane's Session was made the main view by the
+  // pointerdown, so after the close put the main view on the new focused leaf.
+  const closePane = (paneId: string): void => closePaneWithSync(paneStore, paneActions, openSession, paneId)
+  const operations: PaneWorkspaceInjected = { openSession, paneStore, paneActions, retainSession, startNewSession, closePane }
 
   const splitFocused = (direction: 'horizontal' | 'vertical'): void => {
     const state = paneTree()
-    const paneId = focusedPaneId(state)
+    const paneId = focusedPaneIdOf(state)
     if (paneId === undefined) return
     // Splitting anchors the main-view Session on a single pane; inside the
     // split tree the original pane keeps its own nature.
@@ -86,12 +103,12 @@ export function apply(ctx: ClientContext): void {
   const closeFocused = (): void => {
     const state = paneTree()
     if (state.root.type === 'leaf') return
-    const paneId = focusedPaneId(state)
-    if (paneId !== undefined) paneActions.closePane(paneId)
+    const paneId = focusedPaneIdOf(state)
+    if (paneId !== undefined) closePane(paneId)
   }
   const toggleFullscreen = (): void => {
     const state = paneTree()
-    const paneId = focusedPaneId(state)
+    const paneId = focusedPaneIdOf(state)
     if (paneId !== undefined) paneActions.toggleFullscreen(paneId)
   }
 

@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import type { PaneWorkspaceProps } from '../src/client/PaneWorkspace.tsx'
 import { createPaneLayoutStore, allLeaves } from '../src/client/pane-layout-store.ts'
 import { PaneWorkspace, SESSION_DRAG_TYPE } from '../src/client/PaneWorkspace.tsx'
+import { closePaneWithSync } from '../src/client/index.ts'
 import { en } from '../src/client/locales.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
@@ -135,5 +136,27 @@ describe('PaneWorkspace', () => {
     const leaf = allLeaves(after.root).find(item => item.id === focused)
     expect(leaf?.sessionId).toBe('s2')
     expect(openSession).toHaveBeenCalledWith('s2')
+  })
+  it('closing one of three panes syncs the main view to the newly focused pane', () => {
+    const store = createPaneLayoutStore().create()
+    act(() => { store.actions.splitPane(store.getSnapshot().root.id, 'horizontal', sid('s1')) })
+    const second = allLeaves(store.getSnapshot().root)[1]!
+    act(() => { store.actions.setPaneSession(second.id, sid('s2')) })
+    act(() => { store.actions.splitPane(second.id, 'horizontal', sid('s2')) })
+    const third = allLeaves(store.getSnapshot().root).find(leaf => leaf.sessionId === null)
+    if (third === undefined) throw new Error('expected a new leaf')
+    act(() => { store.actions.setPaneSession(third.id, sid('s3')) })
+
+    const left = allLeaves(store.getSnapshot().root)[0]!
+    // pointerdown on the soon-closed pane: focus + main view land on it.
+    act(() => { store.actions.focusPane(left.id) })
+    const openSession = vi.fn()
+    act(() => { closePaneWithSync(store, store.actions, openSession, left.id) })
+
+    const after = store.getSnapshot()
+    const focused = allLeaves(after.root).find(leaf => leaf.id === after.focusedPaneId)
+    expect(focused?.sessionId).toBe('s2')
+    expect(openSession).toHaveBeenCalledWith('s2')
+    expect(allLeaves(after.root)).toHaveLength(2)
   })
 })

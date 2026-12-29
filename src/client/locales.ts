@@ -1,6 +1,5 @@
 /** Pane-chrome copy (the 'panes' dictionary namespace). */
 export type PaneKey =
-  | 'pane.split'
   | 'pane.split.horizontal'
   | 'pane.split.vertical'
   | 'pane.close'
@@ -9,7 +8,6 @@ export type PaneKey =
   | 'pane.split.divider'
 
 export const zh = {
-  'pane.split': '分屏',
   'pane.split.horizontal': '左右分屏',
   'pane.split.vertical': '上下分屏',
   'pane.close': '关闭窗格',
@@ -19,7 +17,6 @@ export const zh = {
 } satisfies Record<PaneKey, string>
 
 export const en = {
-  'pane.split': 'Split',
   'pane.split.horizontal': 'Split horizontal',
   'pane.split.vertical': 'Split vertical',
   'pane.close': 'Close pane',

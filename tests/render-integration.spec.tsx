@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createElement } from 'react'
-import { render, cleanup } from '@testing-library/react'
+import { createElement, useContext } from 'react'
+import { render, cleanup, act } from '@testing-library/react'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { createSlotRenderer } from '@deepseek-ai/dsh-client-ui-renderer/src/client/scoped-slots.tsx'
 import { apply as applyPanes } from '../src/client/index.ts'
+import { PaneContext } from '../src/client/pane-context.ts'
 
 afterEach(cleanup)
 
@@ -34,7 +35,10 @@ async function bench() {
   slots.register({ name: 'root', children: { main: { kind: 'keyed', scope: 'root' } } }, ({ renderSlot }: any) => renderSlot('main', {}, { entryKey: 'conversation' }))
   // ui-conversation: main/conversation entry declares and renders main.conversation; one stock page entry lives there.
   slots.register({ name: 'main', key: 'conversation', children: { 'main.conversation': { kind: 'single', scope: 'session-maybe' } } }, ({ renderSlot }: any) => renderSlot('main.conversation', {}))
-  slots.register({ name: 'main.conversation' }, () => createElement('div', { 'data-testid': 'stock-page' }, 'STOCK PAGE'))
+  slots.register({ name: 'main.conversation' }, () => {
+    const paneId = useContext(PaneContext)
+    return createElement('div', { 'data-testid': 'stock-page', 'data-pane-context': paneId ?? 'null' }, paneId ?? 'null')
+  })
   applyPanes(ctx)
   return { ctx, slots }
 }
@@ -44,5 +48,16 @@ describe('pane page render (real SlotRegistry + renderer)', () => {
     const { ctx } = await bench()
     const view = render(createElement('div', null, (ctx.get('slots') as any).renderSlot('root', {})))
     expect(view.getByTestId('stock-page')).not.toBeNull()
+    const mainEntry = (ctx.get('slots') as any).entries('main').find((e: any) => e.options.priority === -1)
+    const ops = mainEntry.inject()
+    expect(view.getByTestId('stock-page').getAttribute('data-pane-context')).toBe(ops.paneStore.getSnapshot().root.id)
+
+    // after splitting, each pane's probe sees its own leaf id.
+    const firstId = ops.paneStore.getSnapshot().root.id
+    act(() => { ops.paneActions.splitPane(firstId, 'horizontal', 's1') })
+    const probes = [...view.getAllByTestId('stock-page')].map(el => el.getAttribute('data-pane-context'))
+    const leaves = ops.paneStore.getSnapshot().root
+    const ids = leaves.type === 'split' ? [leaves.first.id, leaves.second.id] : []
+    expect(probes.sort()).toEqual([...ids].sort())
   })
 })

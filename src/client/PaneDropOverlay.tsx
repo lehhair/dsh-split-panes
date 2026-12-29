@@ -19,7 +19,7 @@ export interface PaneDropOverlayHandle {
 }
 
 /** Inner half-size of the central hit zone, normalized (40% x 40% area). */
-export const PANE_CENTER_HALF = 0.2
+const PANE_CENTER_HALF = 0.2
 
 /**
  * Resolve which drop zone a normalized point inside a pane falls into.

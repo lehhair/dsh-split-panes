@@ -45,7 +45,6 @@ export interface PaneLayoutState {
 
 export type PaneActions = {
   focusPane: (draft: PaneLayoutState, paneId: string) => void
-  /** Split a pane; the original keeps its session (defaults to the current one), the new pane starts fresh. */
   /** Split a pane; the original keeps its session (defaults to the current one; null keeps a hero pane hero), the new pane starts fresh. */
   splitPane: (draft: PaneLayoutState, paneId: string, direction: 'horizontal' | 'vertical', currentSessionId: SessionId | null) => void
   /**
@@ -89,6 +88,11 @@ const genSplitId = (): string => `split-${++splitSeq}`
 export function allLeaves(node: PaneNode): PaneLeaf[] {
   if (node.type === 'leaf') return [node]
   return [...allLeaves(node.first), ...allLeaves(node.second)]
+}
+
+/** The focused pane id, falling back to the first leaf when none is recorded. */
+export function focusedPaneIdOf(state: PaneLayoutState): string | undefined {
+  return state.focusedPaneId ?? allLeaves(state.root)[0]?.id
 }
 
 /** Locate one leaf by id. */
