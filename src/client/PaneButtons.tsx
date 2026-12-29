@@ -1,4 +1,3 @@
-import { useContext, type ReactNode } from 'react'
 /**
  * The pane-header affordances registered into the core's own
  * `conversation.session.header.utilities` list: split horizontal, fullscreen
@@ -7,22 +6,16 @@ import { useContext, type ReactNode } from 'react'
  * compact 28px button face (see .headerButton). They operate the ONE shared
  * pane tree through the plugin's injected store.
  */
+import { useContext, type ReactNode } from 'react'
 import { Button, IconCloseFillRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PaneWorkspaceInjected } from './PaneWorkspace.tsx'
-import { focusedPaneIdOf, type PaneLayoutState } from './pane-layout-store.ts'
 import { PaneContext } from './pane-context.ts'
 import { mainSessionIdOf } from './session-model.ts'
 import { usePaneState } from './use-pane-state.ts'
 import { IconFullscreen16, IconFullscreenExit16, IconSplitHorizontal16, IconSplitVertical16 } from './icons.tsx'
 import css from './PaneWorkspace.module.css'
-
-/** The pane whose header this button renders in — never the global focused pane. */
-function useHeaderPaneId(state: PaneLayoutState): string | undefined {
-  const paneId = useContext(PaneContext)
-  return paneId ?? focusedPaneIdOf(state)
-}
 
 /** One header icon button: the same compact Button + Tooltip the sidebar chrome uses. */
 export function PaneIconButton(props: {
@@ -54,10 +47,10 @@ export type PaneHeaderActionProps =
   & InjectFace<PaneWorkspaceInjected>
   & PropsLocale<'panes'>
 
-/** Split the focused pane left | right. The one split entry. */
+/** Split this pane left | right. The one split entry. */
 export function SplitPaneButton({ paneStore, paneActions, useSessions, startNewSession, t }: PaneHeaderActionProps) {
   const state = usePaneState(paneStore)
-  const paneId = useHeaderPaneId(state)
+  const paneId = useContext(PaneContext) ?? undefined
   const main = useSessions(mainSessionIdOf)
   return (
     <PaneIconButton
@@ -73,11 +66,10 @@ export function SplitPaneButton({ paneStore, paneActions, useSessions, startNewS
   )
 }
 
-/** Split the focused pane top over bottom: the same glyph rotated 90 degrees. */
-export function SplitVerticalButton({ paneStore, paneActions, useSessions, startNewSession, t }: PaneHeaderActionProps) {
+/** Split this pane top over bottom: the same glyph rotated 90 degrees. */
+export function SplitVerticalButton({ paneStore, paneActions, startNewSession, t }: PaneHeaderActionProps) {
   const state = usePaneState(paneStore)
-  const paneId = useHeaderPaneId(state)
-  const main = useSessions(mainSessionIdOf)
+  const paneId = useContext(PaneContext) ?? undefined
   // Before split mode only ONE split entry is shown (SplitPaneButton).
   if (state.root.type === 'leaf') return null
   return (
@@ -85,7 +77,7 @@ export function SplitVerticalButton({ paneStore, paneActions, useSessions, start
       label={t('pane.split.vertical')}
       onClick={() => {
         if (paneId === undefined) return
-        paneActions.splitPane(paneId, 'vertical', state.root.type === 'leaf' ? (main ?? null) : null)
+        paneActions.splitPane(paneId, 'vertical', null)
         startNewSession()
       }}
     >
@@ -97,7 +89,7 @@ export function SplitVerticalButton({ paneStore, paneActions, useSessions, start
 /** Show this pane alone while the split tree stays intact. */
 export function FullscreenPaneButton({ paneStore, paneActions, t }: PaneHeaderActionProps) {
   const state = usePaneState(paneStore)
-  const paneId = useHeaderPaneId(state)
+  const paneId = useContext(PaneContext) ?? undefined
   if (state.root.type === 'leaf' || paneId === undefined) return null
   const full = state.fullscreenPaneId === paneId
   const label = full ? t('pane.fullscreen.exit') : t('pane.fullscreen')
@@ -111,7 +103,7 @@ export function FullscreenPaneButton({ paneStore, paneActions, t }: PaneHeaderAc
 /** Close this pane (no-op on a single pane). */
 export function ClosePaneButton({ paneStore, closePane, t }: PaneHeaderActionProps) {
   const state = usePaneState(paneStore)
-  const paneId = useHeaderPaneId(state)
+  const paneId = useContext(PaneContext) ?? undefined
   if (state.root.type === 'leaf' || paneId === undefined) return null
   return (
     <PaneIconButton label={t('pane.close')} onClick={() => { closePane(paneId) }}>

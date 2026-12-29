@@ -25,8 +25,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { IconFullscreen16, IconFullscreenExit16, IconSplitHorizontal16, IconSplitVertical16 } from './icons.tsx'
-import type { PaneLayoutState, PaneLeaf, PaneStoreInstance, PaneLayoutActions } from './pane-layout-store.ts'
-import { allLeaves, focusedPaneIdOf } from './pane-layout-store.ts'
+import type { PaneLeaf, PaneLayoutActions, PaneStoreInstance } from './pane-layout-store.ts'
+import { allLeaves, focusedLeafOf } from './pane-layout-store.ts'
 import { SplitContainer } from './SplitContainer.tsx'
 import { PaneIconButton } from './PaneButtons.tsx'
 import { IconCloseFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -238,11 +238,9 @@ function usePaneDrop(
   return { onDragOver, onDragLeave, onDrop, overlay: <PaneDropOverlay ref={overlayRef} /> }
 }
 
-/** One split leaf: focus frame + pane header + the native Conversation body. */
-function PaneFrame(props: {
+/** Props shared by a pane surface (one split leaf or the single full-bleed view). */
+interface PaneSurfaceProps {
   leaf: PaneLeaf
-  focused: boolean
-  fullscreen?: boolean | undefined
   current: SessionId | undefined
   blankIds: ReadonlySet<SessionId>
   SessionProvider: PaneWorkspaceProps['SessionProvider']
@@ -252,15 +250,53 @@ function PaneFrame(props: {
   openSession: PaneWorkspaceProps['openSession']
   closePane: PaneWorkspaceProps['closePane']
   t: PaneWorkspaceProps['t']
-}) {
+}
+
+/**
+ * One pane surface: a split leaf (focus frame) or the single full-bleed main
+ * view. Both render the native Conversation body for the pane's Session.
+ */
+function PaneSurface(props: PaneSurfaceProps & { single?: boolean; focused?: boolean; fullscreen?: boolean }) {
   const {
-    leaf, focused, fullscreen = false, current, blankIds, SessionProvider, renderSlot, retainSession,
-    actions, openSession, closePane, t,
+    leaf, single = false, focused = false, fullscreen = false, current, blankIds,
+    SessionProvider, renderSlot, retainSession, actions, openSession, closePane, t,
   } = props
-  const { onDragOver, onDragLeave, onDrop, overlay } = usePaneDrop(leaf, false, current, actions, openSession)
+  const { onDragOver, onDragLeave, onDrop, overlay } = usePaneDrop(leaf, single, current, actions, openSession)
   // A blank Session hides the stock header chrome (core's hideChrome); a null
   // session has no Session header at all. Those panes get the pane's own bar.
-  const needsOwnHeader = leaf.sessionId === null || blankIds.has(leaf.sessionId)
+  const needsOwnHeader = single
+    ? current === undefined || blankIds.has(current)
+    : leaf.sessionId === null || blankIds.has(leaf.sessionId)
+  const body = (
+    <>
+      {needsOwnHeader && (
+        <PaneHeader
+          paneId={leaf.id}
+          split={!single}
+          fullscreen={fullscreen}
+          current={current}
+          actions={actions}
+          closePane={closePane}
+          t={t}
+        />
+      )}
+      <PaneLeafConversation
+        paneId={leaf.id}
+        sessionId={single ? current : (leaf.sessionId ?? undefined)}
+        SessionProvider={SessionProvider}
+        renderSlot={renderSlot}
+        retainSession={retainSession}
+      />
+      {overlay}
+    </>
+  )
+  if (single) {
+    return (
+      <div className={css.singleSurface} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+        {body}
+      </div>
+    )
+  }
   return (
     <div
       className={fullscreen ? `${css.pane} ${css.paneFullscreen}` : css.pane}
@@ -273,68 +309,7 @@ function PaneFrame(props: {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      {needsOwnHeader && (
-        <PaneHeader
-          paneId={leaf.id}
-          split
-          fullscreen={fullscreen}
-          current={current}
-          actions={actions}
-          closePane={closePane}
-          t={t}
-        />
-      )}
-      <PaneLeafConversation
-        paneId={leaf.id}
-        sessionId={leaf.sessionId ?? undefined}
-        SessionProvider={SessionProvider}
-        renderSlot={renderSlot}
-        retainSession={retainSession}
-      />
-      {overlay}
-    </div>
-  )
-}
-
-/** The single full-bleed surface: the main-view Session's Conversation. */
-function SinglePane(props: {
-  leaf: PaneLeaf
-  current: SessionId | undefined
-  blankIds: ReadonlySet<SessionId>
-  SessionProvider: PaneWorkspaceProps['SessionProvider']
-  renderSlot: PaneWorkspaceProps['renderSlot']
-  retainSession: PaneWorkspaceProps['retainSession']
-  actions: PaneLayoutActions
-  openSession: PaneWorkspaceProps['openSession']
-  closePane: PaneWorkspaceProps['closePane']
-  t: PaneWorkspaceProps['t']
-}) {
-  const {
-    leaf, current, blankIds, SessionProvider, renderSlot, retainSession, actions, openSession, closePane, t,
-  } = props
-  const { onDragOver, onDragLeave, onDrop, overlay } = usePaneDrop(leaf, true, current, actions, openSession)
-  const needsOwnHeader = current === undefined || blankIds.has(current)
-  return (
-    <div className={css.singleSurface} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {needsOwnHeader && (
-        <PaneHeader
-          paneId={leaf.id}
-          split={false}
-          fullscreen={false}
-          current={current}
-          actions={actions}
-          closePane={closePane}
-          t={t}
-        />
-      )}
-      <PaneLeafConversation
-        paneId={leaf.id}
-        sessionId={current}
-        SessionProvider={SessionProvider}
-        renderSlot={renderSlot}
-        retainSession={retainSession}
-      />
-      {overlay}
+      {body}
     </div>
   )
 }
@@ -362,11 +337,9 @@ export function PaneWorkspace({
     if (mainSessionId === undefined) return
     const tree = stateRef.current
     if (tree.root.type === 'leaf') return
-    const paneId = focusedPaneIdOf(tree)
-    if (paneId === undefined) return
-    const focused = allLeaves(tree.root).find(leaf => leaf.id === paneId)
+    const focused = focusedLeafOf(tree)
     if (focused === undefined || focused.sessionId === mainSessionId) return
-    paneActions.setPaneSession(paneId, mainSessionId)
+    paneActions.setPaneSession(focused.id, mainSessionId)
   }, [mainSessionId, paneActions])
 
   // A blank main-view Session is a reusable "new conversation": after a
@@ -376,10 +349,8 @@ export function PaneWorkspace({
     if (mainSessionId === undefined || !blankIds.has(mainSessionId)) return
     const tree = stateRef.current
     if (tree.root.type === 'leaf') return
-    const paneId = focusedPaneIdOf(tree)
-    if (paneId === undefined) return
-    const focused = allLeaves(tree.root).find(leaf => leaf.id === paneId)
-    if (focused !== undefined && focused.sessionId === null) paneActions.setPaneSession(paneId, mainSessionId)
+    const focused = focusedLeafOf(tree)
+    if (focused !== undefined && focused.sessionId === null) paneActions.setPaneSession(focused.id, mainSessionId)
   }, [mainSessionId, blankIds, state, paneActions])
 
   // Side-bar click channel: sessions.open() does not report a selection change
@@ -393,9 +364,9 @@ export function PaneWorkspace({
       if (tree.root.type === 'leaf') return
       const sessionId = sessionIdFromRow(row)
       if (sessionId === null) return
-      const paneId = focusedPaneIdOf(tree)
-      if (paneId === undefined) return
-      paneActions.setPaneSession(paneId, sessionId)
+      const focused = focusedLeafOf(tree)
+      if (focused === undefined) return
+      paneActions.setPaneSession(focused.id, sessionId)
     }
     document.addEventListener('click', onClick, true)
     return () => { document.removeEventListener('click', onClick, true) }
@@ -408,7 +379,7 @@ export function PaneWorkspace({
   if (fullscreenLeaf !== null) {
     return (
       <div className={css.fullscreenHost}>
-        <PaneFrame
+        <PaneSurface
           leaf={fullscreenLeaf}
           focused
           fullscreen
@@ -428,8 +399,9 @@ export function PaneWorkspace({
 
   if (root.type === 'leaf') {
     return (
-      <SinglePane
+      <PaneSurface
         leaf={root}
+        single
         current={mainSessionId}
         blankIds={blankIds}
         SessionProvider={SessionProvider}
@@ -437,7 +409,7 @@ export function PaneWorkspace({
         retainSession={retainSession}
         actions={paneActions}
         openSession={openSession}
-          closePane={closePane}
+        closePane={closePane}
         t={t}
       />
     )
@@ -450,7 +422,7 @@ export function PaneWorkspace({
         dividerLabel={t('pane.split.divider')}
         onSetRatio={(splitId, ratio) => { paneActions.setRatio(splitId, ratio) }}
         renderLeaf={leaf => (
-          <PaneFrame
+          <PaneSurface
             key={leaf.id}
             leaf={leaf}
             focused={state.focusedPaneId === leaf.id}
@@ -461,7 +433,7 @@ export function PaneWorkspace({
             retainSession={retainSession}
             actions={paneActions}
             openSession={openSession}
-          closePane={closePane}
+            closePane={closePane}
             t={t}
           />
         )}

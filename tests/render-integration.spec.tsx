@@ -26,7 +26,7 @@ async function bench() {
   const adapter = {
     current: { getSnapshot: () => absent, subscribe: () => () => {} },
     bindingSource: () => ({ getSnapshot: () => absent, subscribe: () => () => {} }),
-    renderArea: (binding: any, props: any) => props.children,
+    renderArea: (_binding: any, props: any) => props.children,
   }
   slots.installScope('session', adapter as never)
   ctx.provide('sessions' as any, { list: sessionsSource, retain: (id: string) => ({ sessionId: id, release() {} }) } as any)

@@ -95,6 +95,12 @@ export function focusedPaneIdOf(state: PaneLayoutState): string | undefined {
   return state.focusedPaneId ?? allLeaves(state.root)[0]?.id
 }
 
+/** The focused leaf, resolved through focusedPaneIdOf. */
+export function focusedLeafOf(state: PaneLayoutState): PaneLeaf | undefined {
+  const id = focusedPaneIdOf(state)
+  return id === undefined ? undefined : allLeaves(state.root).find(leaf => leaf.id === id)
+}
+
 /** Locate one leaf by id. */
 function findLeaf(node: PaneNode, paneId: string): PaneLeaf | null {
   if (node.type === 'leaf') return node.id === paneId ? node : null

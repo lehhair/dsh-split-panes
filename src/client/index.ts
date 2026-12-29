@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import { allLeaves, createPaneLayoutStore, focusedPaneIdOf, type PaneLayoutActions, type PaneLayoutState, type PaneStoreInstance } from './pane-layout-store.ts'
+import { createPaneLayoutStore, focusedLeafOf, focusedPaneIdOf, type PaneLayoutActions, type PaneLayoutState, type PaneStoreInstance } from './pane-layout-store.ts'
 import { PaneWorkspace, type PaneWorkspaceInjected } from './PaneWorkspace.tsx'
 import { ClosePaneButton, FullscreenPaneButton, SplitPaneButton, SplitVerticalButton } from './PaneButtons.tsx'
 import { en, zh, type PaneKey } from './locales.ts'
@@ -38,7 +38,7 @@ export function closePaneWithSync(
 ): void {
   paneActions.closePane(paneId)
   const next = paneStore.getSnapshot()
-  const focused = allLeaves(next.root).find(leaf => leaf.id === focusedPaneIdOf(next))
+  const focused = focusedLeafOf(next)
   if (focused?.sessionId != null) openSession(focused.sessionId)
 }
 
@@ -89,6 +89,7 @@ export function apply(ctx: ClientContext): void {
   // pointerdown, so after the close put the main view on the new focused leaf.
   const closePane = (paneId: string): void => closePaneWithSync(paneStore, paneActions, openSession, paneId)
   const operations: PaneWorkspaceInjected = { openSession, paneStore, paneActions, retainSession, startNewSession, closePane }
+  const injectOperations = (): PaneWorkspaceInjected => operations
 
   const splitFocused = (direction: 'horizontal' | 'vertical'): void => {
     const state = paneTree()
@@ -126,7 +127,7 @@ export function apply(ctx: ClientContext): void {
     priority: TAKEOVER_PRIORITY,
     locale: NS,
     children: {},
-    inject: (): PaneWorkspaceInjected => operations,
+    inject: injectOperations,
   } as never, PaneWorkspace as never)
 
   // Borrow the core's `main.conversation` render authorization for the pane
@@ -136,14 +137,11 @@ export function apply(ctx: ClientContext): void {
   // entry's children table lets the whole stock conversation page
   // (ConversationRoot → ConversationMainPanel) render through the normal
   // outlet under each pane's SessionProvider binding.
+  type BorrowedEntry = { component?: unknown; children?: Record<string, unknown> }
   const mainEntry = ctx.slots.entries('main')
-    .find(entry => (entry as unknown as { component?: unknown }).component === PaneWorkspace)
-  const mainChildren = (mainEntry as unknown as { children?: Record<string, unknown> } | undefined)?.children
+    .find(entry => (entry as unknown as BorrowedEntry).component === PaneWorkspace) as unknown as BorrowedEntry | undefined
   if (mainEntry !== undefined) {
-    ;(mainEntry as unknown as { children?: Record<string, unknown> }).children = {
-      ...(mainChildren ?? {}),
-      'main.conversation': { kind: 'single', scope: 'session-maybe' },
-    }
+    mainEntry.children = { ...mainEntry.children, 'main.conversation': { kind: 'single', scope: 'session-maybe' } }
   }
 
   // The split / fullscreen / close affordances live in the core's own
@@ -156,28 +154,28 @@ export function apply(ctx: ClientContext): void {
       id: 'panes-split',
       order: 1000,
       locale: NS,
-      inject: (): PaneWorkspaceInjected => operations,
+      inject: injectOperations,
     } as never, SplitPaneButton as never)
     yield ctx.slots.register({
       name: 'conversation.session.header.utilities',
       id: 'panes-split-v',
       order: 1001,
       locale: NS,
-      inject: (): PaneWorkspaceInjected => operations,
+      inject: injectOperations,
     } as never, SplitVerticalButton as never)
     yield ctx.slots.register({
       name: 'conversation.session.header.utilities',
       id: 'panes-fullscreen',
       order: 1002,
       locale: NS,
-      inject: (): PaneWorkspaceInjected => operations,
+      inject: injectOperations,
     } as never, FullscreenPaneButton as never)
     yield ctx.slots.register({
       name: 'conversation.session.header.utilities',
       id: 'panes-close',
       order: 1003,
       locale: NS,
-      inject: (): PaneWorkspaceInjected => operations,
+      inject: injectOperations,
     } as never, ClosePaneButton as never)
   })
 

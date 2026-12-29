@@ -2,7 +2,7 @@
 /** PaneContext: header utilities act on the pane they render in, not on the global focused pane. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { createPaneLayoutStore, allLeaves, type PaneLayoutState } from '../src/client/pane-layout-store.ts'
+import { createPaneLayoutStore, allLeaves } from '../src/client/pane-layout-store.ts'
 import { PaneContext } from '../src/client/pane-context.ts'
 import { ClosePaneButton, SplitPaneButton, type PaneHeaderActionProps } from '../src/client/PaneButtons.tsx'
 

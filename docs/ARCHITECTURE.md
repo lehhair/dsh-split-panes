@@ -66,7 +66,7 @@ SlotOutlet 渲染原版整页。核心没有跨 entry 借用的公开 API，这�
   持/放（`facets: { conversation: true }`）。`SessionReferenceSourceMap` 声明 source `splitPanes`。
 - 焦点模型：焦点窗格=主视图镜像（`mainView` retention 的 id）；点窗格→openSession；
   侧栏点击/拖拽同理。快捷键仍是 window keydown（`mod+shift+方向`，`mod+shift+w`，`Esc`）。
-- 分屏/全屏/关闭按钮：注册进原版 header 的 `conversation.session.header.utilities` list 槽（order 1000+ 排最后，紧邻 corner 的右侧栏展开按钮；utilities 是 flex 容器且 More(contextMenu.button) 在列表之后渲染，故给我们的按钮 `order:1` 让它落到 More 与展开按钮之间，同款 28px 按钮；图标直接用成品：dockkit SplitGlyph（上下=rotate90）、SidebarRight 的 FullscreenGlyph/ExitFullscreenGlyph、dockkit tab close 的 close-fill）
+- 分屏/全屏/关闭按钮：注册进原版 header 的 `conversation.session.header.utilities` list 槽（order 1000+ 排最后，紧邻 corner 的右侧栏展开按钮；utilities 是 flex 容器且 More(contextMenu.button) 在列表之后渲染，故给我们的按钮 `order:1` 让它落到 More 与展开按钮之间，同款 28px 按钮；图标直接用成品：dockkit SplitGlyph（上下=rotate90）、SidebarRight 的 FullscreenGlyph/ExitFullscreenGlyph、ui-primitives 的 IconCloseFillRegular）
   （0.4.0 原版 header 还在，走的正是它）；blank/无 Session pane 原版无 chrome，才渲染
   我们的小占位条（`PaneHeader`）。
 - 分屏动作之后调用 `uiWorkspace.startSession()`（侧栏「新会话」同一条路），新 pane
@@ -83,6 +83,8 @@ src/client/index.ts          apply: main shadow、借用 main.conversation、按
 src/client/PaneWorkspace.tsx 分屏树 UI、焦点、拖拽
 src/client/PaneButtons.tsx   原版 header actions 行的分屏/全屏/关闭按钮
 src/client/session-model.ts  mainView / blank id 派生
+src/client/pane-context.ts   PaneContext：paneId 传进 header utilities（按钮认自己那个 pane）
+src/client/use-pane-state.ts useSyncExternalStore 包 paneStore
 src/client/pane-layout-store.ts / SplitContainer.tsx / PaneDropOverlay.tsx / icons.tsx / locales.ts
 tests/                       store、apply 注册、workspace、真实 SlotRegistry 渲染集成
 ```

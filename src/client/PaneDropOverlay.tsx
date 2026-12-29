@@ -60,7 +60,7 @@ export const PaneDropOverlay = forwardRef<PaneDropOverlayHandle>(function PaneDr
   return zone === null ? null : <DropZoneVisual zone={zone} />
 })
 
-/** The pure highlight: center box or edge half, brand blue, 150ms morph. */
+/** The pure highlight: center box or edge half, brand blue. */
 const DropZoneVisual = memo(function DropZoneVisual({ zone }: { zone: DropZone }) {
   const area: ReactNode = (() => {
     switch (zone) {

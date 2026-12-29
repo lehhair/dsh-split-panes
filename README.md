@@ -63,6 +63,7 @@ src/client/
   SplitContainer.tsx   # 分隔条容器
   PaneDropOverlay.tsx  # 拖拽 drop-zone 高亮
   icons.tsx / locales.ts / session-model.ts
+  pane-context.ts / use-pane-state.ts  # PaneContext（header 按钮→paneId）与 store 订阅 hook
 ```
 
 ## License

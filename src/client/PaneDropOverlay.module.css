@@ -69,12 +69,3 @@
   bottom: var(--drop-pad, 0px);
 }
 
-/* Morph between zones instead of hard-swapping (PiUI parity). */
-.center,
-.left,
-.right,
-.top,
-.bottom {
-  transition: left 150ms ease-out, right 150ms ease-out,
-    top 150ms ease-out, bottom 150ms ease-out;
-}
