@@ -1,12 +1,17 @@
 /**
- * Pane-layout store: one split-pane tree per session. Splitting CLONES the
- * single-pane conversation: the original pane keeps the current session, and
- * the new pane is a fresh new-conversation entry (null session) that binds
- * the session it starts. Pane state is viewing state — sessions themselves
- * live in the object layer, never here.
+ * Pane-layout store: one split-pane tree for the main conversation column.
+ * Splitting keeps the original pane's session and gives the new pane a fresh
+ * new-conversation entry (null session) that binds the session it starts.
+ * Pane state is viewing state — sessions themselves live in the object layer,
+ * never here.
  */
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+
+/** One live pane-layout store instance (snapshot source + bound actions). */
+export type PaneStoreInstance = ReturnType<ReturnType<typeof createPaneLayoutStore>['create']>
+/** The shared pane tree's action set. */
+export type PaneLayoutActions = PaneStoreInstance['actions']
 
 /** One chat pane: a session slot (null = the new-conversation entry). */
 export interface PaneLeaf {

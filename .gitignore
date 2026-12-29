@@ -14,3 +14,5 @@ node_modules/
 # Release artifacts: tarballs are produced by build-release.yml from a tag, so
 # they are never tracked (a local `pnpm pack` drops them in the repo root).
 *.tgz
+# Extracted DSH 0.4.0 core sources used for dev-only type/test resolution.
+.dev/core-0.4.0/

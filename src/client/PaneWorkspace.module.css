@@ -80,18 +80,19 @@
    the core header's top inset (10px) and title row height (30px), which is what
    puts these icons on the same line as the session pane's next to them. */
 .heroHeader {
-  flex: none;
+  position: absolute;
+  top: 11px;
+  right: 48px;
+  z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  min-height: 30px;
-  padding: 10px 20px 0;
 }
 
 .heroActions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* Same as the native header utilities row. */
+  gap: 8px;
   flex: none;
 }
 
@@ -122,4 +123,50 @@
 .heroButton:focus-visible {
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-interactive-bg-hover);
+}
+/* The compact 28px button face of the header utilities' ExpandButton
+   (ui-sidebar-right ExpandButton.module.css + ui-primitives Button sm/ghost):
+   width 28, radius sm, secondary label, 15px glyph, quiet hover fill. */
+.headerButton {
+  flex: none;
+  /* Sit AFTER the header's More (contextMenu.button) and BEFORE the
+     right-sidebar expand control: the utilities row is a flex container and
+     the More button is rendered after the utilities list, so one positive
+     CSS order moves ours past More while the corner stays last. */
+  order: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.headerButton svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (hover: hover) {
+  .headerButton:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.headerButton:active:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.headerButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
 }

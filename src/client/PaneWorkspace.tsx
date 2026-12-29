@@ -1,141 +1,119 @@
 /**
- * Pane-workspace entry: this plugin's occupant of the `conversation` slot
- * (declared by ui-layout, scope session-maybe).
+ * PaneWorkspace — the plugin's occupant of the `main` keyed slot's
+ * `conversation` cell (priority -1). It owns the split tree, focus routing and
+ * drag & drop only — no conversation markup, no session data.
  *
- * The plugin ALWAYS occupies that slot: the single full-bleed state is the
- * pane tree with one leaf, so one rendering path covers both states (no
- * takeover/release transition, no dual behavior to keep in sync). Each pane
- * renders the native conversation through the vendored core renderer bound to
- * the pane's own session — see PaneConversation.tsx.
+ * Every pane renders the core's own `main.conversation` slot — the whole
+ * original conversation page — under the framework's `SessionProvider` seat:
+ * the pane's SessionReference (ctx.sessions.retain) is the scope binding. The
+ * outlet is borrowed through this entry's children table (see index.ts). One
+ * path covers both states — the single full-bleed pane is the tree with one leaf.
  *
- * FOCUS MODEL (OpenCode): the focused pane is the current selection's mirror.
- *   - clicking a pane focuses it and, when it holds a session, selects that
- *     session globally (side-bar highlight follows);
- *   - clicking a side-bar session binds the FOCUSED pane (other panes keep
- *     their pinned sessions);
- *   - the single-leaf state renders the global current selection, so with one
- *     pane nothing has to be routed at all.
- *
- * This component owns layout, focus and drag & drop only — no conversation
- * markup, no session data.
+ * FOCUS MODEL (OpenCode): the focused pane mirrors the main-view Session.
+ *   - the main view selects the Session (Session Controller mainView retention);
+ *     with one leaf the workspace just shows it — no routing at all;
+ *   - clicking a pane focuses it and selects its Session as the main view;
+ *   - clicking a side-bar Session binds the focused pane (other panes stay
+ *     pinned); a Session drag onto a pane replaces it or splits to that side.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DragEvent as ReactDragEvent, ReactNode } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { IconCloseOutline16 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PaneLayoutState, PaneLeaf } from './pane-layout-store.ts'
-import { allLeaves, createPaneLayoutStore } from './pane-layout-store.ts'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import { IconClose16, IconFullscreen16, IconFullscreenExit16 } from './icons.tsx'
+import type { PaneLayoutState, PaneLeaf, PaneStoreInstance, PaneLayoutActions } from './pane-layout-store.ts'
+import { allLeaves } from './pane-layout-store.ts'
 import { SplitContainer } from './SplitContainer.tsx'
-import { IconFullscreen16, IconFullscreenExit16, IconSplitHorizontal16, IconSplitVertical16 } from './icons.tsx'
+import { IconSplitHorizontal16, IconSplitVertical16 } from './icons.tsx'
 import { PaneDropOverlay, resolveDropZone, type DropZone, type PaneDropOverlayHandle } from './PaneDropOverlay.tsx'
-import { SESSION_DRAG_TYPE, sessionRowOf } from './session-row.ts'
+import { blankSessionIdsOf, mainSessionIdOf } from './session-model.ts'
 import css from './PaneWorkspace.module.css'
 
-export { SESSION_DRAG_TYPE } from './session-row.ts'
+/** HTML5 data-transfer type the side-bar session rows carry. */
+export const SESSION_DRAG_TYPE = 'application/x-dsh-session'
 
 /**
- * The shared pane tree's action set: the frame-baked actions of the pane
- * layout store (draft params peeled), used by the workspace and buttons.
+ * The entry's inject face: the shared tree store plus the two facts only the
+ * plugin root owns (session retention and main-view navigation).
  */
-export type PaneLayoutActions = ReturnType<ReturnType<typeof createPaneLayoutStore>['create']>['actions']
-
-/** The entry's inject face: selection-drive verbs plus the pane body renderer. */
 export interface PaneWorkspaceInjected {
-  /** Select a session as current — focusing a pane opens its session. */
+  /** Select a Session as the main view (clicking a pane opens its Session). */
   openSession: (sessionId: SessionId) => void
-  /**
-   * Split a pane and bind the NEW pane to an INDEPENDENT fresh conversation:
-   * splitting anchors the original pane to the current selection; inside the
-   * split tree the new pane stays a new-conversation placeholder (null
-   * session) — the stock hero then starts its own conversation.
-   */
-  splitWithNew: (
-    paneId: string,
-    direction: 'horizontal' | 'vertical',
-    anchor: SessionId | null,
-  ) => void
-  /** Split the FOCUSED pane (header-affordance route). */
-  splitFocused: (direction: 'horizontal' | 'vertical') => void
-  /** Close the FOCUSED pane (header-affordance route); no-op on a single pane. */
-  closeFocused: () => void
-  /** Whether the shared pane tree is currently split (close button visibility). */
-  hasSplit: () => boolean
-  /**
-   * Show the FOCUSED pane alone while the tree stays intact, or leave
-   * fullscreen. No-op on a single pane (already full-bleed).
-   */
-  toggleFullscreen: () => void
-  /** Whether the focused pane is the one currently shown fullscreen. */
-  isFullscreen: () => boolean
-  /** Selector hook over the SHARED split tree (global viewing state). */
-  usePaneStore: <S>(selector: (state: PaneLayoutState) => S) => S
+  /** The ONE shared split-tree store instance. */
+  paneStore: PaneStoreInstance
   /** The shared split tree's bound actions. */
   paneActions: PaneLayoutActions
-  /**
-   * Render one pane's native conversation body for an explicit session. The
-   * delegate owns the per-session renderer host; the workspace layouts it.
-   * `sessionId` undefined is the new-conversation hero.
-   */
-  renderPane: (sessionId: SessionId | undefined, paneId: string) => ReactNode
-  /**
-   * Resolve the session a side-bar row element stands for (the click-routing
-   * channel: `sessions.open()` does not report a selection change when the
-   * clicked session is already current).
-   */
-  resolveRowSession: (row: HTMLElement) => SessionId | null
+  /** Retain a pane Session (a SessionReference with the conversation facet). */
+  retainSession: (sessionId: SessionId) => SessionReference
+  /** Start a new conversation in the main view (the sidebar's New Session). */
+  startNewSession: () => void
 }
 
-/** Full composed props: runtime (main panel, root scope) + inject + locale. */
+/** Full composed props: runtime (main panel, root scope) + child slot + inject + locale. */
 export type PaneWorkspaceProps =
   & PropsRuntime<'main'>
+  & PropsRenderSlots<'main.conversation'>
   & InjectFace<PaneWorkspaceInjected>
   & PropsLocale<'panes'>
 
-/** The new-conversation header: title + split H/V + fullscreen + close. */
-function HeroHeader(props: {
+/** The side-bar row behind a DOM event target, or null. */
+function sessionRowOf(target: EventTarget | null): HTMLElement | null {
+  const element = target as Element | null
+  return element?.closest?.('[data-row-key^="session:"]') as HTMLElement | null
+}
+
+/** The session id a side-bar row stands for (data-row-key="session:<id>"). */
+function sessionIdFromRow(row: HTMLElement): SessionId | null {
+  const key = row.getAttribute('data-row-key') ?? ''
+  return key.startsWith('session:') ? key.slice('session:'.length) as SessionId : null
+}
+
+/**
+ * The blank/hero pane bar: the core hides its header chrome for a blank
+ * Session (hideChrome) and renders none without a Session. These panes still
+ * need the split entry: the same compact button face as the header utilities,
+ * absolutely placed immediately LEFT of the right-sidebar expand control.
+ */
+function PaneHeader(props: {
   paneId: string
   split: boolean
   fullscreen: boolean
   current: SessionId | undefined
   actions: PaneLayoutActions
-  splitWithNew: PaneWorkspaceProps['splitWithNew']
   t: PaneWorkspaceProps['t']
 }) {
-  const { paneId, split, fullscreen, current, actions, splitWithNew, t } = props
-  const doSplit = (direction: 'horizontal' | 'vertical') => {
-    // Splitting the SINGLE full-bleed hero anchors the current selection
-    // (the original pane becomes that session; a no-session hero anchors
-    // null). Splitting inside the split tree never anchors: the original
-    // pane keeps its own nature (hero stays hero, session keeps session).
-    splitWithNew(paneId, direction, split ? null : (current ?? null))
-  }
+  const { paneId, split, fullscreen, current, actions, t } = props
   return (
     <div className={css.heroHeader}>
       <div className={css.heroActions}>
         <button
           type="button"
-          className={css.heroButton}
+          className={css.headerButton}
           aria-label={t('pane.split.horizontal')}
           title={t('pane.split.horizontal')}
-          onClick={() => { doSplit('horizontal') }}
+          onClick={() => { actions.splitPane(paneId, 'horizontal', split ? null : (current ?? null)) }}
         >
           <IconSplitHorizontal16 />
-        </button>
-        <button
-          type="button"
-          className={css.heroButton}
-          aria-label={t('pane.split.vertical')}
-          title={t('pane.split.vertical')}
-          onClick={() => { doSplit('vertical') }}
-        >
-          <IconSplitVertical16 />
         </button>
         {split && (
           <button
             type="button"
-            className={css.heroButton}
+            className={css.headerButton}
+            aria-label={t('pane.split.vertical')}
+            title={t('pane.split.vertical')}
+            onClick={() => { actions.splitPane(paneId, 'vertical', split ? null : (current ?? null)) }}
+          >
+            <IconSplitVertical16 />
+          </button>
+        )}
+        {split && (
+          <button
+            type="button"
+            className={css.headerButton}
             aria-label={fullscreen ? t('pane.fullscreen.exit') : t('pane.fullscreen')}
             title={fullscreen ? t('pane.fullscreen.exit') : t('pane.fullscreen')}
             aria-pressed={fullscreen}
@@ -147,12 +125,12 @@ function HeroHeader(props: {
         {split && (
           <button
             type="button"
-            className={css.heroButton}
+            className={css.headerButton}
             aria-label={t('pane.close')}
             title={t('pane.close')}
             onClick={() => { actions.closePane(paneId) }}
           >
-            <IconCloseOutline16 />
+            <IconClose16 />
           </button>
         )}
       </div>
@@ -161,12 +139,51 @@ function HeroHeader(props: {
 }
 
 /**
- * Session drag & drop wiring for one pane (PiUI drop model): while a session
- * is dragged over the pane, a ref-driven overlay highlights the target zone —
+ * Retain a SessionReference for the lifetime of the pane session and hand it
+ * to the SessionProvider seat. Undefined = the explicitly absent (hero) binding.
+ */
+function useSessionReference(
+  retain: (sessionId: SessionId) => SessionReference,
+  sessionId: SessionId | undefined,
+): SessionReference | undefined {
+  const [reference, setReference] = useState<SessionReference | undefined>(undefined)
+  useEffect(() => {
+    if (sessionId === undefined) {
+      setReference(undefined)
+      return
+    }
+    const held = retain(sessionId)
+    setReference(held)
+    return () => {
+      held.release()
+      setReference(current => current === held ? undefined : current)
+    }
+  }, [retain, sessionId])
+  return reference !== undefined && reference.sessionId === sessionId ? reference : undefined
+}
+
+/** The SessionProvider-wrapped body of one leaf. */
+function PaneLeafConversation(props: {
+  sessionId: SessionId | undefined
+  SessionProvider: PaneWorkspaceProps['SessionProvider']
+  renderSlot: PaneWorkspaceProps['renderSlot']
+  retainSession: PaneWorkspaceProps['retainSession']
+}): ReactNode {
+  const { sessionId, SessionProvider, renderSlot, retainSession } = props
+  const reference = useSessionReference(retainSession, sessionId)
+  if (sessionId !== undefined && reference === undefined) return null
+  return (
+    <SessionProvider session={reference}>
+      {renderSlot('main.conversation', {})}
+    </SessionProvider>
+  )
+}
+
+/**
+ * Session drag & drop wiring for one pane (PiUI drop model): while a session is
+ * dragged over the pane, a ref-driven overlay highlights the target zone —
  * CENTER replaces the pane's session, the four EDGE halves split to that side
  * with the dropped session landing in the NEW pane (focus follows the drop).
- * High-frequency dragover events update only the tiny overlay through its
- * imperative handle, never the pane subtree.
  */
 function usePaneDrop(
   leaf: PaneLeaf,
@@ -193,8 +210,6 @@ function usePaneDrop(
     return resolveDropZone((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height)
   }
   const onDragOver = (event: ReactDragEvent<HTMLDivElement>): void => {
-    // Ignore every drag but a side-bar session row's (file drops and other
-    // payloads keep their own handlers).
     if (!Array.from(event.dataTransfer.types).includes(SESSION_DRAG_TYPE)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
@@ -226,35 +241,30 @@ function usePaneDrop(
     actions.splitPaneToSide(leaf.id, zone, sessionId as SessionId, anchor)
     openSession(sessionId as SessionId)
   }
-  return {
-    onDragOver,
-    onDragLeave,
-    onDrop,
-    overlay: <PaneDropOverlay ref={overlayRef} />,
-  }
+  return { onDragOver, onDragLeave, onDrop, overlay: <PaneDropOverlay ref={overlayRef} /> }
 }
 
-/** One split leaf: focus frame + (new-conversation header | stock header) + pane body. */
+/** One split leaf: focus frame + pane header + the native Conversation body. */
 function PaneFrame(props: {
   leaf: PaneLeaf
   focused: boolean
-  /** Shown alone: full-bleed, no frame chrome, tree untouched. */
   fullscreen?: boolean | undefined
   current: SessionId | undefined
-  blankIds: ReadonlySet<string>
-  renderPane: PaneWorkspaceProps['renderPane']
+  blankIds: ReadonlySet<SessionId>
+  SessionProvider: PaneWorkspaceProps['SessionProvider']
+  renderSlot: PaneWorkspaceProps['renderSlot']
+  retainSession: PaneWorkspaceProps['retainSession']
   actions: PaneLayoutActions
   openSession: PaneWorkspaceProps['openSession']
-  splitWithNew: PaneWorkspaceProps['splitWithNew']
   t: PaneWorkspaceProps['t']
 }) {
   const {
-    leaf, focused, fullscreen = false, current, blankIds, renderPane, actions, openSession, splitWithNew, t,
+    leaf, focused, fullscreen = false, current, blankIds, SessionProvider, renderSlot, retainSession,
+    actions, openSession, t,
   } = props
   const { onDragOver, onDragLeave, onDrop, overlay } = usePaneDrop(leaf, false, current, actions, openSession)
-  // The stock shell hides its header for a blank session (the hero owns the
-  // surface), so such a pane would lose its split/close affordances; the
-  // plugin's own new-conversation header stands in for both states.
+  // A blank Session hides the stock header chrome (core's hideChrome); a null
+  // session has no Session header at all. Those panes get the pane's own bar.
   const needsOwnHeader = leaf.sessionId === null || blankIds.has(leaf.sessionId)
   return (
     <div
@@ -270,54 +280,61 @@ function PaneFrame(props: {
       onDrop={onDrop}
     >
       {needsOwnHeader && (
-        <HeroHeader
+        <PaneHeader
           paneId={leaf.id}
           split
           fullscreen={fullscreen}
           current={current}
           actions={actions}
-          splitWithNew={splitWithNew}
           t={t}
         />
       )}
-      {renderPane(leaf.sessionId ?? undefined, leaf.id)}
+      <PaneLeafConversation
+        sessionId={leaf.sessionId ?? undefined}
+        SessionProvider={SessionProvider}
+        renderSlot={renderSlot}
+        retainSession={retainSession}
+      />
       {overlay}
     </div>
   )
 }
 
-/** The single full-bleed surface: the current session's conversation verbatim. */
+/** The single full-bleed surface: the main-view Session's Conversation. */
 function SinglePane(props: {
   leaf: PaneLeaf
   current: SessionId | undefined
-  showHeroHeader: boolean
-  renderPane: PaneWorkspaceProps['renderPane']
+  blankIds: ReadonlySet<SessionId>
+  SessionProvider: PaneWorkspaceProps['SessionProvider']
+  renderSlot: PaneWorkspaceProps['renderSlot']
+  retainSession: PaneWorkspaceProps['retainSession']
   actions: PaneLayoutActions
   openSession: PaneWorkspaceProps['openSession']
-  splitWithNew: PaneWorkspaceProps['splitWithNew']
   t: PaneWorkspaceProps['t']
 }) {
   const {
-    leaf, current, showHeroHeader, renderPane, actions, openSession, splitWithNew, t,
+    leaf, current, blankIds, SessionProvider, renderSlot, retainSession, actions, openSession, t,
   } = props
   const { onDragOver, onDragLeave, onDrop, overlay } = usePaneDrop(leaf, true, current, actions, openSession)
-  // The single pane follows the global selection: no leaf session is pinned
-  // (closing back to one pane clears it), so a side-bar switch always lands
-  // here without any routing.
+  const needsOwnHeader = current === undefined || blankIds.has(current)
   return (
     <div className={css.singleSurface} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      {showHeroHeader && (
-        <HeroHeader
+      {needsOwnHeader && (
+        <PaneHeader
           paneId={leaf.id}
           split={false}
           fullscreen={false}
           current={current}
           actions={actions}
-          splitWithNew={splitWithNew}
           t={t}
         />
       )}
-      {renderPane(current, leaf.id)}
+      <PaneLeafConversation
+        sessionId={current}
+        SessionProvider={SessionProvider}
+        renderSlot={renderSlot}
+        retainSession={retainSession}
+      />
       {overlay}
     </div>
   )
@@ -329,53 +346,56 @@ function SinglePane(props: {
  * @returns the pane surface wrapping the native conversation.
  */
 export function PaneWorkspace({
-  usePaneStore, paneActions, useSessions,
-  openSession, splitWithNew, renderPane, resolveRowSession, t,
+  useSessions, paneStore, paneActions, openSession, retainSession,
+  SessionProvider, renderSlot, t,
 }: PaneWorkspaceProps) {
-  const state = usePaneStore((s: PaneLayoutState) => s)
-  const current = useSessions((s: { current?: SessionId | undefined }) => s.current)
-  // Blank sessions render the stock hero (header hidden), so both the single
-  // surface and each split pane need the plugin's own new-conversation header
-  // there. The selector returns a joined id list — value-stable, so it only
-  // re-renders when the blank set actually changes.
-  const blankKey = useSessions((s: { ids?: readonly string[]; byId: Record<string, { blank?: boolean }> }) =>
-    (s.ids ?? []).filter(id => s.byId[id]?.blank === true).join(','))
-  const blankIds = new Set(blankKey === '' ? [] : blankKey.split(','))
+  const state = useSyncExternalStore(
+    listener => paneStore.subscribe(listener),
+    () => paneStore.getSnapshot(),
+  )
+  const mainSessionId = useSessions(mainSessionIdOf)
+  const blankKey = useSessions(s => [...blankSessionIdsOf(s)].join(','))
+  const blankIds = useMemo(() => new Set<SessionId>(blankKey === '' ? [] : blankKey.split(',') as SessionId[]), [blankKey])
 
-  // Route the GLOBAL SELECTION to the focused pane: a side-bar click (or any
-  // other selection writer, including "new session") binds the focused pane
-  // while every other pane keeps its pinned session.
-  //
-  // The check is IDEMPOTENT on purpose — it compares the focused pane's own
-  // session against the selection instead of tracking a previous value. The
-  // core's conversation slot is session-maybe, so every selection change
-  // REMOUNTS this component (SessionMaybeEntry's incarnation epoch); a
-  // mount-local "previous current" ref would be initialized to the new value
-  // and the effect would never fire.
+  // Route the main-view selection to the focused pane: a side-bar click (or any
+  // other selection writer) binds the focused pane while every other pane keeps
+  // its pinned session. Idempotent: compares the focused pane to the selection.
   const stateRef = useRef(state)
   stateRef.current = state
   useEffect(() => {
-    if (current === undefined) return
+    if (mainSessionId === undefined) return
     const tree = stateRef.current
     if (tree.root.type === 'leaf') return
     const paneId = tree.focusedPaneId ?? allLeaves(tree.root)[0]?.id
     if (paneId === undefined) return
     const focused = allLeaves(tree.root).find(leaf => leaf.id === paneId)
-    if (focused === undefined || focused.sessionId === current) return
-    paneActions.setPaneSession(paneId, current)
-  }, [current, paneActions])
+    if (focused === undefined || focused.sessionId === mainSessionId) return
+    paneActions.setPaneSession(paneId, mainSessionId)
+  }, [mainSessionId, paneActions])
 
-  // Side-bar click channel: `sessions.open()` notifies even when the clicked
-  // session is ALREADY current (no selection change to observe), so the
-  // focused pane is bound here, at capture time, before the row's own handler
-  // runs. Only the split state needs routing — one pane renders `current`.
+  // A blank main-view Session is a reusable "new conversation": after a
+  // split it may stay the same Session (startSession reuses its draft), so
+  // bind the focused null pane to it directly.
+  useEffect(() => {
+    if (mainSessionId === undefined || !blankIds.has(mainSessionId)) return
+    const tree = stateRef.current
+    if (tree.root.type === 'leaf') return
+    const paneId = tree.focusedPaneId ?? allLeaves(tree.root)[0]?.id
+    if (paneId === undefined) return
+    const focused = allLeaves(tree.root).find(leaf => leaf.id === paneId)
+    if (focused !== undefined && focused.sessionId === null) paneActions.setPaneSession(paneId, mainSessionId)
+  }, [mainSessionId, blankIds, state, paneActions])
+
+  // Side-bar click channel: sessions.open() does not report a selection change
+  // when the clicked session is ALREADY current, so bind the focused pane at
+  // capture time (rows carry data-row-key="session:<id>").
   useEffect(() => {
     const onClick = (event: MouseEvent): void => {
       const row = sessionRowOf(event.target)
       if (row === null) return
       const tree = stateRef.current
       if (tree.root.type === 'leaf') return
-      const sessionId = resolveRowSession(row)
+      const sessionId = sessionIdFromRow(row)
       if (sessionId === null) return
       const paneId = tree.focusedPaneId ?? allLeaves(tree.root)[0]?.id
       if (paneId === undefined) return
@@ -383,11 +403,9 @@ export function PaneWorkspace({
     }
     document.addEventListener('click', onClick, true)
     return () => { document.removeEventListener('click', onClick, true) }
-  }, [paneActions, resolveRowSession])
+  }, [paneActions])
 
   const root = state.root
-  // Fullscreen shows ONE pane full-bleed; the tree (and every other pane's
-  // session) stays exactly as it was, so leaving fullscreen restores the split.
   const fullscreenLeaf = state.fullscreenPaneId === null
     ? null
     : allLeaves(root).find(leaf => leaf.id === state.fullscreenPaneId) ?? null
@@ -398,12 +416,13 @@ export function PaneWorkspace({
           leaf={fullscreenLeaf}
           focused
           fullscreen
-          current={current}
+          current={mainSessionId}
           blankIds={blankIds}
-          renderPane={renderPane}
+          SessionProvider={SessionProvider}
+          renderSlot={renderSlot}
+          retainSession={retainSession}
           actions={paneActions}
           openSession={openSession}
-          splitWithNew={splitWithNew}
           t={t}
         />
       </div>
@@ -414,22 +433,19 @@ export function PaneWorkspace({
     return (
       <SinglePane
         leaf={root}
-        current={current}
-        showHeroHeader={current === undefined || blankIds.has(current)}
-        renderPane={renderPane}
+        current={mainSessionId}
+        blankIds={blankIds}
+        SessionProvider={SessionProvider}
+        renderSlot={renderSlot}
+        retainSession={retainSession}
         actions={paneActions}
         openSession={openSession}
-        splitWithNew={splitWithNew}
         t={t}
       />
     )
   }
 
   return (
-    // data-slot="conversation.panes" is the CROSS-PLUGIN split-state marker
-    // (introduced by this plugin, consumed by dsh-home-ui's "exclude split
-    // panes" header rule). It is a plain DOM attribute on this container —
-    // no slot is declared or registered, and the core never reads it.
     <div className={css.host} data-slot="conversation.panes">
       <SplitContainer
         node={root}
@@ -440,12 +456,13 @@ export function PaneWorkspace({
             key={leaf.id}
             leaf={leaf}
             focused={state.focusedPaneId === leaf.id}
-            current={current}
+            current={mainSessionId}
             blankIds={blankIds}
-            renderPane={renderPane}
+            SessionProvider={SessionProvider}
+            renderSlot={renderSlot}
+            retainSession={retainSession}
             actions={paneActions}
             openSession={openSession}
-            splitWithNew={splitWithNew}
             t={t}
           />
         )}

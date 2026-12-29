@@ -1,193 +1,174 @@
 /**
- * Panes plugin entry: registers the pane workspace as this plugin's occupant
- * of the `conversation` slot, plus the header split/close affordances and the
- * side-bar drag channel.
+ * dsh-split-panes — a native multi-pane split view for the main conversation
+ * area. The plugin owns exactly one thing: a split tree of panes.
  *
- * HOW A PANE GETS A NATIVE CONVERSATION (no core patch):
- * the core renders session-scoped slots against one global binding (the
- * current selection), and exposes no seam to render an explicit session. It
- * DOES expose the renderer's input contract, `SlotRendererHost` — so every
- * pane runs the core's own slot renderer (vendored verbatim, see
- * `vendor/renderer/README.md`) against a host whose `scope('session')`
- * resolves to the pane's session. Everything below that — outlet dispatch,
- * kit synthesis, composer, chat view, hero — is the core's own code.
+ * Everything a pane shows is the core's own Conversation:
+ *   - the framework's `SessionProvider` seat binds a subtree to an explicit
+ *     SessionReference (ctx.sessions.retain), so a pane renders a real Session
+ *     instead of the one global current binding;
+ *   - the core's `main.conversation` slot renders the whole original
+ *     conversation page (ConversationRoot → ConversationMainPanel: header,
+ *     view tabs, content, composer, hero) for that binding.
  *
- * The takeover is PERMANENT: the plugin always occupies `conversation`, and
- * the single-pane state is just the tree with one leaf rendering the global
- * current selection. One path, no takeover/release transitions.
+ * No vendored renderer, no synthetic SlotRendererHost, no store sharing.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { createElement } from 'react'
-// Type-only: pulls the slots registry's Context merge (ctx.slots).
-import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// Type-only: pulls the ui-session Context merge (ctx.uiSession).
-import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-// Type-only: pulls the sessions-service Context merge (ctx.sessions).
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-// Type-only: pulls the locale plugin's Context merge (ctx.locale).
-import type {} from '@deepseek-ai/dsh-client-locale/client'
-// Type-only: pulls the ui-layout SlotMap merge ('conversation').
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { StoredEntry } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { observableHook } from './vendor/renderer/bindings.tsx'
-import { PaneConversation, type PaneRenderDeps } from './PaneConversation.tsx'
-import { PaneWorkspace, type PaneWorkspaceInjected } from './PaneWorkspace.tsx'
-import { SplitPaneButton } from './SplitPaneButton.tsx'
-import { SplitVerticalButton } from './SplitVerticalButton.tsx'
-import { ClosePaneButton } from './ClosePaneButton.tsx'
-import { FullscreenPaneButton } from './FullscreenPaneButton.tsx'
-import { createPaneRootSource } from './root-binding.ts'
-import { installStoreSharing } from './pane-store.ts'
-import { resolveSessionIdFromRow, SESSION_DRAG_TYPE, sessionRowOf } from './session-row.ts'
+import type { SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { createPaneLayoutStore, allLeaves, type PaneLayoutState } from './pane-layout-store.ts'
+import { PaneWorkspace, type PaneWorkspaceInjected } from './PaneWorkspace.tsx'
+import { ClosePaneButton, FullscreenPaneButton, SplitPaneButton, SplitVerticalButton } from './PaneButtons.tsx'
 import { en, zh, type PaneKey } from './locales.ts'
+import { mainSessionIdOf } from './session-model.ts'
 
-export type { PaneWorkspaceProps, PaneWorkspaceInjected } from './PaneWorkspace.tsx'
-export type { PaneKey } from './locales.ts'
-export type { PaneLayoutState, PaneLeaf, PaneNode, PaneSplit } from './pane-layout-store.ts'
-
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Pane chrome and split-pane copy. */
     panes: PaneKey
   }
 }
 
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  interface SessionReferenceSourceMap {
+    /** Split panes retain the Sessions they show and follow their conversation. */
+    splitPanes: unknown
+  }
+}
+
 /** Dictionary namespace owned by this plugin (pane chrome copy). */
 const NS = 'panes'
 
-/** The priority at which this plugin shadows ui-conversation's root (0). */
+/** Priority of the `main` keyed slot's `conversation` cell: lowest wins. */
 const TAKEOVER_PRIORITY = -1
 
 /** Services required by the panes plugin. */
 export const inject = ['slots', 'locale', 'sessions', 'uiSession']
 
 /**
- * Register the panes-plugin surfaces over ONE shared pane-layout store
- * instance: the conversation-column occupant (the pane workspace) and the
- * split/close buttons inside the conversation header's actions row.
+ * Register the pane workspace as the `main` keyed slot's `conversation`
+ * occupant (priority -1 shadows ui-conversation's ConversationPanel), plus the
+ * Session-bound pane Conversation body and the global split shortcuts.
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {
-  // The ONE shared split-tree instance (global viewing state).
   const paneStore = createPaneLayoutStore().create()
   const paneActions = paneStore.actions
-  const usePaneStore = observableHook<PaneLayoutState>({
-    getSnapshot: () => paneStore.getSnapshot(),
-    subscribe: fn => paneStore.subscribe(fn),
-  })
   const paneTree = (): PaneLayoutState => paneStore.getSnapshot()
 
-  // The renderer host inputs shared by every pane: the root standard-source
-  // binding (rebuilt from the contributing services) and the live ledger.
-  const rootSource = createPaneRootSource(ctx)
-  const deps: PaneRenderDeps = {
-    ctx,
-    rootSource,
-    ledger: {
-      entries: key => ctx.slots.entries(key as never) as unknown as readonly StoredEntry[],
-      entriesOfSlot: key => ctx.slots.entriesOfSlot(key as never) as unknown as readonly StoredEntry[],
-      spec: key => ctx.slots.spec(key as never) as unknown as
-        { kind: string; scope: string; inject?: unknown } | undefined,
-      subscribe: (key, fn) => ctx.slots.subscribe(key as never, fn),
-      getVersion: key => ctx.slots.getVersion(key as never),
-    },
-    // This plugin's own conversation occupant must never win inside a pane —
-    // dropping it is what makes the stock ConversationRoot the pane's root.
-    excluded: entry => entry.component === (PaneWorkspace as unknown),
-    wrapEntry: (entry, paneId) => wrapPaneEntry(entry, paneId, {
-      ctx,
-      onSessionStarted: (paneId_, sessionId) => {
-        paneActions.setPaneSession(paneId_, sessionId)
-        paneActions.focusPane(paneId_)
-      },
-    }),
+  const openSession = (sessionId: SessionId): void => {
+    ctx.get('uiWorkspace')?.openSession(sessionId)
   }
+  const retainSession = (sessionId: SessionId): SessionReference =>
+    ctx.sessions.retain(sessionId, { source: 'splitPanes', facets: { conversation: true } })
 
-  /** The header affordances operate on the shared tree's FOCUSED pane. */
-  const splitFocused: PaneWorkspaceInjected['splitFocused'] = (direction) => {
-    const state = paneTree()
-    const paneId = state.focusedPaneId ?? allLeaves(state.root)[0]?.id
-    if (paneId === undefined) return
-    // Anchor the current selection: splitting never creates a host session —
-    // the new pane is a new-conversation placeholder (the stock hero).
-    paneActions.splitPane(paneId, direction, state.root.type === 'leaf'
-      ? (ctx.sessions.list.getSnapshot().current ?? null)
-      : null)
+  const startNewSession = (): void => {
+    ctx.get('uiWorkspace')?.startSession()
   }
-  const closeFocused: PaneWorkspaceInjected['closeFocused'] = () => {
+  const operations: PaneWorkspaceInjected = { openSession, paneStore, paneActions, retainSession, startNewSession }
+
+  const focusedPaneId = (state: PaneLayoutState): string | undefined =>
+    state.focusedPaneId ?? allLeaves(state.root)[0]?.id
+
+  const splitFocused = (direction: 'horizontal' | 'vertical'): void => {
+    const state = paneTree()
+    const paneId = focusedPaneId(state)
+    if (paneId === undefined) return
+    // Splitting anchors the main-view Session on a single pane; inside the
+    // split tree the original pane keeps its own nature.
+    const anchor = state.root.type === 'leaf' ? (mainSessionIdOf(ctx.sessions.list.getSnapshot()) ?? null) : null
+    paneActions.splitPane(paneId, direction, anchor)
+    startNewSession()
+  }
+  const closeFocused = (): void => {
     const state = paneTree()
     if (state.root.type === 'leaf') return
-    const paneId = state.focusedPaneId ?? allLeaves(state.root)[0]?.id
+    const paneId = focusedPaneId(state)
     if (paneId !== undefined) paneActions.closePane(paneId)
   }
-  const hasSplit = (): boolean => paneTree().root.type !== 'leaf'
   const toggleFullscreen = (): void => {
     const state = paneTree()
-    const paneId = state.focusedPaneId ?? allLeaves(state.root)[0]?.id
+    const paneId = focusedPaneId(state)
     if (paneId !== undefined) paneActions.toggleFullscreen(paneId)
-  }
-  const isFullscreen = (): boolean => {
-    const state = paneTree()
-    return state.fullscreenPaneId !== null && state.fullscreenPaneId === state.focusedPaneId
-  }
-
-  const operations: PaneWorkspaceInjected = {
-    openSession: (sessionId) => { ctx.sessions.open(sessionId) },
-    splitWithNew: (paneId, direction, anchor) => { paneActions.splitPane(paneId, direction, anchor) },
-    splitFocused,
-    closeFocused,
-    hasSplit,
-    toggleFullscreen,
-    isFullscreen,
-    usePaneStore,
-    paneActions,
-    renderPane: (sessionId, paneId) =>
-      createElement(PaneConversation, { deps, sessionId, paneId, key: paneId }),
-    resolveRowSession: row => resolveSessionIdFromRow(ctx, row),
   }
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'ui-panes: dictionaries')
-  // Store handles shared with core-rendered regions (e.g. the right sidebar's
-  // panel + its header-corner button) must resolve to ONE instance.
-  installStoreSharing(ctx)
 
-  // The main-panel occupant. alpha.2 renders the center column through the
-  // 'main' keyed slot; the reserved key 'conversation' hosts the official
-  // ConversationPanel (which just delegates to 'main.conversation'). Shadow it
-  // at priority -1 to make the pane workspace the default main panel; inside
-  // each pane we still render the official ConversationRoot captured from
-  // 'main.conversation'.
+  // The main-panel occupant. `main` is a keyed root slot; the reserved key
+  // `conversation` hosts the official ConversationPanel. Shadow it at
+  // priority -1 to make the pane workspace the default main panel. The entry
+  // starts with an empty children table; below it borrows the core's
+  // `main.conversation` outlet for each pane.
+
   ctx.slots.register({
     name: 'main',
     key: 'conversation',
     priority: TAKEOVER_PRIORITY,
     locale: NS,
+    children: {},
     inject: (): PaneWorkspaceInjected => operations,
   } as never, PaneWorkspace as never)
 
-  // Session drag channel, plugin-owned: the side-bar rows are draggable (their
-  // own in-group reorder) but carry no session id on the dataTransfer. Capture
-  // dragstart before React's synthetic handler and back-fill the payload.
-  ctx.effect(() => {
-    const onDragStart = (event: DragEvent): void => {
-      const row = sessionRowOf(event.target)
-      if (row === null || event.dataTransfer === null) return
-      if (Array.from(event.dataTransfer.types).includes(SESSION_DRAG_TYPE)) return
-      const sessionId = resolveSessionIdFromRow(ctx, row)
-      if (sessionId !== null) event.dataTransfer.setData(SESSION_DRAG_TYPE, sessionId)
+  // Borrow the core's `main.conversation` render authorization for the pane
+  // workspace entry: the slot is already declared by ui-conversation's
+  // ConversationPanel entry (SlotCore allows one declaration per key), so a
+  // normal child declaration would throw. Adding the declared key to this
+  // entry's children table lets the whole stock conversation page
+  // (ConversationRoot → ConversationMainPanel) render through the normal
+  // outlet under each pane's SessionProvider binding.
+  const mainEntry = ctx.slots.entries('main')
+    .find(entry => (entry as unknown as { component?: unknown }).component === PaneWorkspace)
+  const mainChildren = (mainEntry as unknown as { children?: Record<string, unknown> } | undefined)?.children
+  if (mainEntry !== undefined) {
+    ;(mainEntry as unknown as { children?: Record<string, unknown> }).children = {
+      ...(mainChildren ?? {}),
+      'main.conversation': { kind: 'single', scope: 'session-maybe' },
     }
-    document.addEventListener('dragstart', onDragStart, true)
-    return () => { document.removeEventListener('dragstart', onDragStart, true) }
-  }, 'ui-panes: session drag data')
+  }
+
+  // The split / fullscreen / close affordances live in the core's own
+  // session-header UTILITIES row — the right-aligned group right before the
+  // right-sidebar expand control (the corner seat). Order 1000+ puts ours at
+  // the end of that list, immediately left of it.
+  ctx.slots.inject('conversation.session.header.utilities' as never, function* () {
+    yield ctx.slots.register({
+      name: 'conversation.session.header.utilities',
+      id: 'panes-split',
+      order: 1000,
+      locale: NS,
+      inject: (): PaneWorkspaceInjected => operations,
+    } as never, SplitPaneButton as never)
+    yield ctx.slots.register({
+      name: 'conversation.session.header.utilities',
+      id: 'panes-split-v',
+      order: 1001,
+      locale: NS,
+      inject: (): PaneWorkspaceInjected => operations,
+    } as never, SplitVerticalButton as never)
+    yield ctx.slots.register({
+      name: 'conversation.session.header.utilities',
+      id: 'panes-fullscreen',
+      order: 1002,
+      locale: NS,
+      inject: (): PaneWorkspaceInjected => operations,
+    } as never, FullscreenPaneButton as never)
+    yield ctx.slots.register({
+      name: 'conversation.session.header.utilities',
+      id: 'panes-close',
+      order: 1003,
+      locale: NS,
+      inject: (): PaneWorkspaceInjected => operations,
+    } as never, ClosePaneButton as never)
+  })
 
   // Global split-pane shortcuts (mod+shift+arrows split, mod+shift+w close)
   // plus Escape leaving pane fullscreen. Editable targets are exempt: the
   // chords are text-selection shortcuts there.
   ctx.effect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      // Escape exits fullscreen wherever focus is (the pane owns the surface).
       if (event.key === 'Escape' && paneTree().fullscreenPaneId !== null) {
         event.preventDefault()
         toggleFullscreen()
@@ -218,101 +199,8 @@ export function apply(ctx: ClientContext): void {
     window.addEventListener('keydown', onKeyDown)
     return () => { window.removeEventListener('keydown', onKeyDown) }
   }, 'ui-panes: shortcuts')
-
-  // Header split/close buttons: registered into the session-scoped header
-  // actions row (declared by ui-conversation), operating the SAME shared pane
-  // tree. Each entry declares the panes locale namespace so the renderer
-  // synthesizes its `t`.
-  ctx.slots.inject('conversation.session.header.actions' as never, function* () {
-    yield ctx.slots.register({
-      name: 'conversation.session.header.actions',
-      id: 'panes-split',
-      order: 1000,
-      locale: NS,
-      inject: (): PaneWorkspaceInjected => operations,
-    } as never, SplitPaneButton as never)
-    yield ctx.slots.register({
-      name: 'conversation.session.header.actions',
-      id: 'panes-split-v',
-      order: 1001,
-      locale: NS,
-      inject: (): PaneWorkspaceInjected => operations,
-    } as never, SplitVerticalButton as never)
-    yield ctx.slots.register({
-      name: 'conversation.session.header.actions',
-      id: 'panes-fullscreen',
-      order: 1002,
-      locale: NS,
-      inject: (): Pick<PaneWorkspaceInjected, 'toggleFullscreen' | 'hasSplit' | 'isFullscreen'> => ({
-        toggleFullscreen,
-        hasSplit,
-        isFullscreen,
-      }),
-    } as never, FullscreenPaneButton as never)
-    yield ctx.slots.register({
-      name: 'conversation.session.header.actions',
-      id: 'panes-close',
-      order: 1003,
-      locale: NS,
-      inject: (): Pick<PaneWorkspaceInjected, 'closeFocused' | 'hasSplit'> => ({
-        closeFocused,
-        hasSplit,
-      }),
-    } as never, ClosePaneButton as never)
-  })
 }
 
-/** Wrapped conversation entries: inject provenance per (entry, pane). */
-const wrappedEntries = new WeakMap<StoredEntry, Map<string, StoredEntry>>()
-
-/**
- * Wrap one pane's copy of an entry so the stock `selectWorkspace` inject
- * reports the session it just created back to the pane that owns it.
- *
- * A pane's hero picker creates a session through the stock inject (workspace
- * connect + draft migration, all core logic) and selects it globally. Without
- * this provenance the pane that owns the hero would not adopt the new session
- * — the selection-change effect would bind whichever pane is focused.
- *
- * The wrapper is cached per (entry, pane): the renderer caches inject faces
- * and hooks by entry identity, so a fresh object per render would churn every
- * subscription in the pane.
- * @param entry - ledger entry.
- * @param paneId - owning pane.
- * @param hooks - client context + adoption callback.
- * @returns the wrapped entry (the original when it has no inject face).
- */
-function wrapPaneEntry(
-  entry: StoredEntry,
-  paneId: string,
-  hooks: { ctx: ClientContext; onSessionStarted: (paneId: string, sessionId: SessionId) => void },
-): StoredEntry {
-  const inject = entry.inject
-  if (inject === undefined) return entry
-  let perPane = wrappedEntries.get(entry)
-  if (perPane === undefined) {
-    perPane = new Map()
-    wrappedEntries.set(entry, perPane)
-  }
-  let wrapped = perPane.get(paneId)
-  if (wrapped !== undefined) return wrapped
-  wrapped = {
-    ...entry,
-    inject: (...args: never[]) => {
-      const face = (inject as (...params: never[]) => Record<string, unknown>)(...args)
-      const selectWorkspace = face['selectWorkspace']
-      if (typeof selectWorkspace !== 'function') return face
-      return {
-        ...face,
-        selectWorkspace: async (workspaceId: unknown) => {
-          const result = await (selectWorkspace as (id: unknown) => Promise<void>)(workspaceId)
-          const created = hooks.ctx.sessions.list.getSnapshot().current
-          if (created !== undefined) hooks.onSessionStarted(paneId, created)
-          return result
-        },
-      }
-    },
-  }
-  perPane.set(paneId, wrapped)
-  return wrapped
-}
+export type { PaneWorkspaceProps, PaneWorkspaceInjected } from './PaneWorkspace.tsx'
+export type { PaneKey } from './locales.ts'
+export type { PaneLayoutState, PaneLeaf, PaneNode, PaneSplit } from './pane-layout-store.ts'

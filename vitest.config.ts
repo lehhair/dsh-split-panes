@@ -1,12 +1,36 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
-/** DSH workspace sources: the linked packages' `./client` exports point at
-    browser bundles (lib/client.js, loader-bannered) — tests must resolve to
-    the workspace src instead (see tsconfig.json `paths`, which maps every
-    @deepseek-ai dependency to the core checkout's sources). Vite resolves
-    tsconfig paths natively (resolve.tsconfigPaths). */
-const core = fileURLToPath(new URL('../dsh2026/deepseek-harness', import.meta.url))
+/** DSH 0.4.0 core sources: the plugin's dev baseline. Tests resolve the
+ *  core's TypeScript source (not bundled lib) so contract drift shows at once. */
+const core = fileURLToPath(new URL('./.dev/core-0.4.0', import.meta.url))
+
+/** Resolve @deepseek-ai/* to the 0.4.0 source tree (package /client, /types and /src/* shapes). */
+function dshCoreSource() {
+  const candidates = (pkg: string, rest: string): string[] => {
+    if (rest === 'client') return [join(core, pkg, 'src/client/index.ts')]
+    if (rest === 'types') return [join(core, pkg, 'src/types.ts')]
+    if (rest.startsWith('src/')) return [join(core, pkg, rest)]
+    if (rest !== '') return []
+    return [join(core, pkg, 'src/client/index.ts'), join(core, pkg, 'src/index.ts')]
+  }
+  return {
+    name: 'dsh-core-source',
+    enforce: 'pre' as const,
+    resolveId(id: string) {
+      if (!id.startsWith('@deepseek-ai/')) return null
+      const parts = id.slice('@deepseek-ai/'.length).split('/')
+      const pkg = parts[0] as string
+      const rest = parts.slice(1).join('/')
+      for (const path of candidates(pkg, rest)) {
+        if (existsSync(path)) return path
+      }
+      return null
+    },
+  }
+}
 
 export default defineConfig({
   test: {
@@ -14,30 +38,10 @@ export default defineConfig({
     environment: 'node',
     pool: 'threads',
   },
+  plugins: [dshCoreSource()],
   resolve: {
-    tsconfigPaths: true,
-    // Single react across the plugin tree and the linked core sources: the
-    // core packages' symlinked react would otherwise resolve to a SECOND
-    // module instance (hooks dispatcher null — "Cannot read properties of
-    // null (reading 'useEffect')").
+    // Single react across the plugin tree and the linked core sources: two
+    // module instances would null the hooks dispatcher.
     dedupe: ['react', 'react-dom', 'react/jsx-runtime'],
-    alias: {
-      // Symmetric with tsconfig.json paths (Vite reads the project tsconfig,
-      // but keep the explicit form as the authoritative source).
-      '@deepseek-ai/cordis': `${core}/vendor/cordis/src`,
-      '@deepseek-ai/dsh-client-store': `${core}/packages/client/store/src/index.ts`,
-      '@deepseek-ai/dsh-client-ui-slots': `${core}/packages/client/ui-slots/src/index.ts`,
-      '@deepseek-ai/dsh-client-ui-primitives': `${core}/packages/client/ui-primitives/src/index.ts`,
-      '@deepseek-ai/dsh-client-locale/client': `${core}/packages/client/locale/src/client/index.ts`,
-      '@deepseek-ai/dsh-client-ui-layout/client': `${core}/packages/client/ui-layout/src/client/index.ts`,
-      '@deepseek-ai/dsh-client-ui-renderer/client': `${core}/packages/client/ui-renderer/src/client/index.ts`,
-      '@deepseek-ai/dsh-client-ui-session/client': `${core}/packages/client/ui-session/src/client/index.ts`,
-      '@deepseek-ai/dsh-client-ui-conversation/client': `${core}/packages/client/ui-conversation/src/client/index.ts`,
-      '@deepseek-ai/dsh-client-ui-chat/client': `${core}/packages/client/ui-chat/src/client/index.ts`,
-      '@deepseek-ai/dsh-api-session-controller/client': `${core}/packages/api/session-controller/src/client/index.ts`,
-      '@deepseek-ai/dsh-session/types': `${core}/packages/core/session/src/types.ts`,
-      '@deepseek-ai/dsh-client-test-runtime': `${core}/packages/test-support/client-runtime/src/index.ts`,
-      '@deepseek-ai/dsh-client-test-runtime/client': `${core}/packages/test-support/client-runtime/src/client/index.ts`,
-    },
   },
 })
