@@ -39,8 +39,13 @@ async function bench() {
     const paneId = useContext(PaneContext)
     return createElement('div', { 'data-testid': 'stock-page', 'data-pane-context': paneId ?? 'null' }, paneId ?? 'null')
   })
-  applyPanes(ctx)
-  return { ctx, slots }
+  const panes = (ctx as any).plugin({
+    name: 'test-panes',
+    inject: ['slots', 'locale', 'sessions', 'uiSession'],
+    apply: applyPanes as never,
+  } as never)
+  await panes.await()
+  return { ctx, slots, panes }
 }
 
 describe('pane page render (real SlotRegistry + renderer)', () => {
@@ -59,5 +64,32 @@ describe('pane page render (real SlotRegistry + renderer)', () => {
     const leaves = ops.paneStore.getSnapshot().root
     const ids = leaves.type === 'split' ? [leaves.first.id, leaves.second.id] : []
     expect(probes.sort()).toEqual([...ids].sort())
+  })
+
+  it('unloading leaves the stock main.conversation declaration alive and can remount (HMR)', async () => {
+    const { ctx, slots, panes } = await bench()
+    const view = render(createElement('div', null, slots.renderSlot('root', {})))
+    expect(view.getAllByTestId('stock-page')).toHaveLength(1)
+    expect(view.getByTestId('stock-page').getAttribute('data-pane-context')).not.toBe('null')
+
+    await act(async () => { await panes.dispose() })
+
+    // The borrowed key is gone from our entry; the stock declaration and its
+    // conversation page entry survive, and the original main panel renders.
+    expect(slots.spec('main.conversation')).toBeDefined()
+    expect(slots.entries('main.conversation')).toHaveLength(1)
+    expect(slots.entries('main').some((entry: any) => entry.options.priority === -1)).toBe(false)
+    expect(slots.entries('main').some((entry: any) => entry.options.priority === undefined)).toBe(true)
+
+    // Remounting (HMR reload) registers a fresh shadow without conflicts.
+    const remount = (ctx as any).plugin({
+      name: 'test-panes-remount',
+      inject: ['slots', 'locale', 'sessions', 'uiSession'],
+      apply: applyPanes as never,
+    } as never)
+    await remount.await()
+    expect(slots.entries('main').some((entry: any) => entry.options.priority === -1)).toBe(true)
+    expect(slots.spec('main.conversation')).toBeDefined()
+    expect(slots.entries('main.conversation')).toHaveLength(1)
   })
 })

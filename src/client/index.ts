@@ -141,7 +141,21 @@ export function apply(ctx: ClientContext): void {
   const mainEntry = ctx.slots.entries('main')
     .find(entry => (entry as unknown as BorrowedEntry).component === PaneWorkspace) as unknown as BorrowedEntry | undefined
   if (mainEntry !== undefined) {
-    mainEntry.children = { ...mainEntry.children, 'main.conversation': { kind: 'single', scope: 'session-maybe' } }
+    const children: Record<string, unknown> = {
+      ...mainEntry.children,
+      'main.conversation': { kind: 'single', scope: 'session-maybe' },
+    }
+    mainEntry.children = children
+    // SlotCore releases every key in entry.children when the entry is
+    // disposed. 'main.conversation' is declared by ui-conversation, so drop
+    // our borrowed copy first: effects dispose in reverse registration order,
+    // which runs this cleanup before the slot registration's own disposer.
+    // Without it an HMR reload / plugin disable would wipe the stock
+    // declaration and all entries, and the page could not come back until
+    // the Host restarted.
+    ctx.effect(() => () => {
+      delete children['main.conversation']
+    }, 'ui-panes: release borrowed main.conversation')
   }
 
   // The split / fullscreen / close affordances live in the core's own
