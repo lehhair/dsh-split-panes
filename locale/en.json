@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Split panes",
+    "description": "Split the main conversation into resizable panes, each bound to its own session. Use the split, fullscreen and close buttons in a session header, or drag sessions from the sidebar onto a pane (center replaces, edges split). Shortcuts: Ctrl/Cmd+Shift+ArrowRight or ArrowDown splits, Ctrl/Cmd+Shift+W closes, Esc leaves fullscreen."
+  }
+}

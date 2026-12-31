@@ -1,0 +1,68 @@
+name: release
+
+# Push a v* tag matching package.json's version to build the release tarball
+# and publish it to GitHub Releases.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Verify tag matches package version
+        id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+          echo "value=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck, test, build
+        run: pnpm run check
+
+      - name: Pack release tarball
+        id: pack
+        run: |
+          mkdir -p dist
+          npm pack --ignore-scripts --pack-destination dist
+          tarball="dist/dsh-external-dsh-split-panes-${{ steps.version.outputs.value }}.tgz"
+          test -f "${tarball}"
+          tar -tzf "${tarball}" | grep -qx 'package/lib/client.js'
+          tar -tzf "${tarball}" | grep -qx 'package/lib/index.js'
+          tar -tzf "${tarball}" | grep -qx 'package/icon.svg'
+          tar -tzf "${tarball}" | grep -qx 'package/locale/en.json'
+          tar -tzf "${tarball}" | grep -qx 'package/cordis.patch.yml'
+          echo "tarball=${tarball}" >> "$GITHUB_OUTPUT"
+          ls -l dist
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release upload "${tag}" "${{ steps.pack.outputs.tarball }}" --clobber
+          else
+            gh release create "${tag}" "${{ steps.pack.outputs.tarball }}" \
+              --title "${tag}" --generate-notes --verify-tag
+          fi

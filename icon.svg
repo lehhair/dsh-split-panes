@@ -1,0 +1,10 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="splitPanesFill" x1="4" y1="6" x2="16.5" y2="30" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F7DF7"/>
+      <stop offset="1" stop-color="#635BFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="6" width="12.5" height="24" rx="3.2" fill="url(#splitPanesFill)"/>
+  <rect x="19.5" y="7.25" width="12.5" height="21.5" rx="2.45" stroke="#6C74F8" stroke-width="2.5"/>
+</svg>

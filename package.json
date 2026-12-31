@@ -6,6 +6,30 @@
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
+  "icon": "icon.svg",
+  "author": "lehhair",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lehhair/dsh-split-panes.git"
+  },
+  "homepage": "https://github.com/lehhair/dsh-split-panes#readme",
+  "bugs": {
+    "url": "https://github.com/lehhair/dsh-split-panes/issues"
+  },
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "split-panes",
+    "multi-pane",
+    "ui"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.4.0-rc.2"
+  },
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
@@ -13,19 +37,26 @@
     },
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib",
-    "src",
-    "tests",
-    "cordis.patch.yml"
+    "locale/*.json",
+    "icon.svg",
+    "docs",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "screenshots/split-panes.png"
   ],
   "scripts": {
     "build": "tsdown",
     "typecheck": "node scripts/typecheck.mjs",
     "test": "vitest run",
-    "check": "pnpm run typecheck && pnpm run test && pnpm run build"
+    "check": "pnpm run typecheck && pnpm run test && pnpm run build",
+    "prepack": "pnpm run build"
   },
   "dsh": {
     "bundle": {
@@ -76,7 +107,7 @@
     "react-dom": "^19.3.1",
     "tsdown": "^0.22.2",
     "typescript": "^5.9.3",
+    "use-sync-external-store": "^1.7.0",
     "vitest": "^4.1.1"
-  },
-  "license": "BSD-3-Clause"
+  }
 }

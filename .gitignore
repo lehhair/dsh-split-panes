@@ -16,3 +16,6 @@ node_modules/
 *.tgz
 # Extracted DSH 0.4.0 core sources used for dev-only type/test resolution.
 .dev/core-0.4.0/
+
+# Local release tarballs (npm pack --pack-destination dist).
+dist/

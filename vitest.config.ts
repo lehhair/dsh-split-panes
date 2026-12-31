@@ -3,19 +3,20 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
-/** DSH 0.4.0 core sources: the plugin's dev baseline. Tests resolve the
- *  core's TypeScript source (not bundled lib) so contract drift shows at once. */
-const core = fileURLToPath(new URL('./.dev/core-0.4.0', import.meta.url))
+/** Installed DSH 0.4.0 packages: tests resolve their TypeScript sources (the
+ *  packages ship src/*), not the harness-wrapped lib/client.js bundles. */
+const modules = fileURLToPath(new URL('./node_modules/@deepseek-ai', import.meta.url))
 const primitivesStub = fileURLToPath(new URL('./tests/stubs/ui-primitives.tsx', import.meta.url))
 
-/** Resolve @deepseek-ai/* to the 0.4.0 source tree (package /client, /types and /src/* shapes). */
+/** Map @deepseek-ai/* imports to the installed package sources; the real
+ *  ui-primitives module pulls in the whole icon set, so stub it for tests. */
 function dshCoreSource() {
   const candidates = (pkg: string, rest: string): string[] => {
-    if (rest === 'client') return [join(core, pkg, 'src/client/index.ts')]
-    if (rest === 'types') return [join(core, pkg, 'src/types.ts')]
-    if (rest.startsWith('src/')) return [join(core, pkg, rest)]
+    if (rest === 'client') return [join(modules, pkg, 'src/client/index.ts')]
+    if (rest === 'types') return [join(modules, pkg, 'src/types.ts')]
+    if (rest.startsWith('src/')) return [join(modules, pkg, rest)]
     if (rest !== '') return []
-    return [join(core, pkg, 'src/client/index.ts'), join(core, pkg, 'src/index.ts')]
+    return [join(modules, pkg, 'src/client/index.ts'), join(modules, pkg, 'src/index.ts')]
   }
   return {
     name: 'dsh-core-source',
@@ -42,8 +43,8 @@ export default defineConfig({
   },
   plugins: [dshCoreSource()],
   resolve: {
-    // Single react across the plugin tree and the linked core sources: two
-    // module instances would null the hooks dispatcher.
+    // Single react across the plugin tree and the core sources: two module
+    // instances would null the hooks dispatcher.
     dedupe: ['react', 'react-dom', 'react/jsx-runtime'],
   },
 })

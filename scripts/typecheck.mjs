@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Typecheck the plugin's own sources against the DSH 0.4.0 core sources.
+ * Typecheck the plugin's own sources against the installed DSH 0.4.0 packages.
  *
- * The core sources in .dev/core-0.4.0 are read as TypeScript in this repo, and
- * the installed core was not compiled with this repo's strictness flags — so
- * tsc reports its own pre-existing strictness noise. Only diagnostics whose
- * path is ours (src/, tests/) fail the check.
+ * A test imports a core source file directly via the package's ./src export;
+ * the core was not compiled with this repo's strictness flags, so tsc can
+ * report its pre-existing strictness noise. Only diagnostics whose path is
+ * ours (src/, tests/) fail the check.
  */
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'

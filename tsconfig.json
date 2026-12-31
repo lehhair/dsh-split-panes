@@ -15,23 +15,7 @@
     "jsx": "react-jsx",
     "allowImportingTsExtensions": true,
     "esModuleInterop": true,
-    "noEmit": true,
-    "baseUrl": ".",
-    "paths": {
-      "@deepseek-ai/cordis": [
-        ".dev/core-0.4.0/cordis/src/index.ts"
-      ],
-      "@deepseek-ai/*/client": [
-        ".dev/core-0.4.0/*/src/client/index.ts"
-      ],
-      "@deepseek-ai/*/types": [
-        ".dev/core-0.4.0/*/src/types.ts"
-      ],
-      "@deepseek-ai/*": [
-        ".dev/core-0.4.0/*/src/client/index.ts",
-        ".dev/core-0.4.0/*/src/index.ts"
-      ]
-    }
+    "noEmit": true
   },
   "include": [
     "src"

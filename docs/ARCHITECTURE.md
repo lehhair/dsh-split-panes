@@ -85,6 +85,8 @@ src/client/PaneButtons.tsx   原版 header actions 行的分屏/全屏/关闭按
 src/client/session-model.ts  mainView / blank id 派生
 src/client/pane-context.ts   PaneContext：paneId 传进 header utilities（按钮认自己那个 pane）
 src/client/use-pane-state.ts useSyncExternalStore 包 paneStore
+locale/ + icon.svg          插件市场展示元数据与图标
+.github/workflows/           ci（push/PR check）与 release（v* tag → tarball + GitHub Release）
 src/client/pane-layout-store.ts / SplitContainer.tsx / PaneDropOverlay.tsx / icons.tsx / locales.ts
 tests/                       store、apply 注册、workspace、真实 SlotRegistry 渲染集成
 ```
