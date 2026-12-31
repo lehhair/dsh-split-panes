@@ -333,6 +333,18 @@ export function PaneWorkspace({
   // its pinned session. Idempotent: compares the focused pane to the selection.
   const stateRef = useRef(state)
   stateRef.current = state
+
+  // The single full-bleed view shows the main-view selection, not the lone
+  // leaf's stored session. Mirror the selection into that leaf so a following
+  // split (which preserves the leaf's session) keeps what is on screen, and a
+  // blank/absent main view does not resurrect a stale bound session.
+  useEffect(() => {
+    const tree = stateRef.current
+    if (tree.root.type !== 'leaf') return
+    const next = mainSessionId ?? null
+    if (tree.root.sessionId !== next) paneActions.setPaneSession(tree.root.id, next)
+  }, [mainSessionId, state, paneActions])
+
   useEffect(() => {
     if (mainSessionId === undefined) return
     const tree = stateRef.current

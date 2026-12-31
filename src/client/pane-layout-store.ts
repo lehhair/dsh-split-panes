@@ -144,12 +144,18 @@ export function createPaneLayoutStore(): EngineStoreHandle<PaneLayoutState, Pane
         // NEW-CONVERSATION entry (null session) — the clone is fresh, not a
         // duplicate of the running conversation.
         const newLeaf: PaneLeaf = { type: 'leaf', id: genPaneId(), sessionId: null }
+        // The single full-bleed pane always shows the main-view selection, so
+        // for the root leaf that selection is authoritative over a stale leaf
+        // binding; nested leaves keep the session bound to their own pane.
+        const originalSession = d.root === leaf
+          ? currentSessionId
+          : (leaf.sessionId ?? currentSessionId)
         d.root = replaceNode(d.root, paneId, {
           type: 'split',
           id: genSplitId(),
           direction,
           ratio: 0.5,
-          first: { ...leaf, sessionId: leaf.sessionId ?? currentSessionId },
+          first: { ...leaf, sessionId: originalSession },
           second: newLeaf,
         })
         d.focusedPaneId = newLeaf.id
@@ -165,7 +171,8 @@ export function createPaneLayoutStore(): EngineStoreHandle<PaneLayoutState, Pane
         // itself); the NEW pane shows the dropped session. Focus moves to
         // the new pane — the drop is an act on it, and its session opens
         // right after (the caller opens it).
-        const original: PaneLeaf = { ...leaf, sessionId: leaf.sessionId ?? currentSessionId }
+        // Same rule as splitPane: the single root view follows the main selection.
+        const original: PaneLeaf = { ...leaf, sessionId: d.root === leaf ? currentSessionId : (leaf.sessionId ?? currentSessionId) }
         const dropped: PaneLeaf = { type: 'leaf', id: genPaneId(), sessionId }
         const horizontal = side === 'left' || side === 'right'
         // 'left'/'top' put the dropped pane first (the original moves to the

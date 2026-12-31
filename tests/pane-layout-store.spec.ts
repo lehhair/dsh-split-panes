@@ -180,4 +180,22 @@ describe('pane-layout-store', () => {
     expect(root.second.first).toMatchObject({ type: 'leaf', sessionId: null })
     expect(root.second.second).toMatchObject({ type: 'leaf', sessionId: 's3' })
   })
+  it('the single root leaf anchors on the supplied current session, not a stale leaf binding', () => {
+    const a = boot()
+    a.store.actions.setPaneSession(a.id, 'stale' as never)
+    a.store.actions.splitPane(a.id, 'horizontal', 'current' as never)
+    const splitA = a.store.getSnapshot().root
+    if (splitA.type !== 'split') throw new Error('expected a split')
+    expect(splitA.first).toMatchObject({ type: 'leaf', sessionId: 'current' })
+    expect(splitA.second).toMatchObject({ type: 'leaf', sessionId: null })
+
+    const b = boot()
+    b.store.actions.setPaneSession(b.id, 'stale' as never)
+    b.store.actions.splitPaneToSide(b.id, 'right', 'dropped' as never, 'current' as never)
+    const splitB = b.store.getSnapshot().root
+    if (splitB.type !== 'split') throw new Error('expected a split')
+    expect(splitB.first).toMatchObject({ type: 'leaf', sessionId: 'current' })
+    expect(splitB.second).toMatchObject({ type: 'leaf', sessionId: 'dropped' })
+  })
+
 })

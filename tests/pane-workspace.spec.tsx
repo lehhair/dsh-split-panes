@@ -19,6 +19,8 @@ const sid = (value: string): SessionId => value as SessionId
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+
+
 })
 
 function sessionRow(id: string, main: boolean) {
@@ -158,5 +160,20 @@ describe('PaneWorkspace', () => {
     expect(focused?.sessionId).toBe('s2')
     expect(openSession).toHaveBeenCalledWith('s2')
     expect(allLeaves(after.root)).toHaveLength(2)
+  })
+  it('switching the main session while single-pane keeps the next split on the visible session', () => {
+    const { store, setMain } = mount('s1')
+    // A lone leaf can still carry an older session from a previous layout.
+    act(() => { store.actions.setPaneSession(store.getSnapshot().root.id, sid('s1')) })
+    setMain('s2')
+    const state = store.getSnapshot()
+    if (state.root.type !== 'leaf') throw new Error('expected a single leaf')
+    expect(state.root.sessionId).toBe('s2')
+
+    act(() => { store.actions.splitPane(state.root.id, 'horizontal', sid('s2')) })
+    const root = store.getSnapshot().root
+    if (root.type !== 'split') throw new Error('expected a split')
+    expect(root.first).toMatchObject({ type: 'leaf', sessionId: 's2' })
+    expect(root.second).toMatchObject({ type: 'leaf', sessionId: null })
   })
 })

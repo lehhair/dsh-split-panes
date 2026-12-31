@@ -1,7 +1,7 @@
 {
   "name": "@dsh-external/dsh-split-panes",
   "description": "DSH split-pane conversation plugin: a split tree of native Conversations, each pane bound to its own Session through the SessionProvider seat.",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
