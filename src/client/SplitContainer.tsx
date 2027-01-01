@@ -3,12 +3,12 @@
  * keyboard-resizable divider between the two sides (role=separator, arrow
  * keys step the ratio).
  *
- * Drag follows the PiUI model: while dragging, the divider writes the grid
+ * Like the docked right sidebar's dockkit split: panes fill the whole column,
+ * a 0px grid track carries a hairline divider, and the CSS pseudo-element
+ * hit area extends 4px each side. While dragging, the divider writes the grid
  * template directly on the DOM element (no store traffic per move, so large
  * conversation trees do not re-render); on release it commits the final
- * ratio to the store once. The divider's hit area extends past its 6px
- * visual gap (generous negative margins), and the ratio clamps to [0.1, 0.9]
- * so a pane can never collapse to zero.
+ * ratio to the store once. The ratio clamps to [0.1, 0.9].
  */
 import { type KeyboardEvent, type ReactNode, useRef } from 'react'
 import type { PaneNode } from './pane-layout-store.ts'
@@ -16,15 +16,11 @@ import { MAX_RATIO, MIN_RATIO } from './pane-layout-store.ts'
 import css from './SplitContainer.module.css'
 
 const STEP = 0.05
-/** Visual gap between panes in px (PiUI parity). */
-const SPLIT_GAP = 6
-/** Extra invisible hit area on each side of the divider for easier grabbing. */
-const HIT_EXTEND = 4
 
-/** Build a CSS grid-template value like "49.5fr 6px 50.5fr". */
+/** Build a CSS grid-template value like "49.5fr 0px 50.5fr". */
 function buildGridTemplate(ratio: number): string {
   const r = Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio))
-  return `${r}fr ${SPLIT_GAP}px ${1 - r}fr`
+  return `${r}fr 0px ${1 - r}fr`
 }
 
 /**
@@ -119,8 +115,6 @@ function SplitView(props: {
   }
 
   const gridTemplate = buildGridTemplate(node.ratio)
-  const hitSize = SPLIT_GAP + HIT_EXTEND * 2
-  const negMargin = -(hitSize + SPLIT_GAP) / 2
 
   return (
     <div
@@ -152,9 +146,6 @@ function SplitView(props: {
         aria-valuemax={Math.round(MAX_RATIO * 100)}
         aria-valuenow={Math.round(node.ratio * 100)}
         tabIndex={0}
-        style={isHorizontal
-          ? { width: hitSize, marginLeft: negMargin, marginRight: negMargin }
-          : { height: hitSize, marginTop: negMargin, marginBottom: negMargin }}
         onPointerDown={startDrag}
         onKeyDown={onKeyDown}
       />

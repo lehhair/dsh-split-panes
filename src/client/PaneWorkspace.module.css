@@ -1,23 +1,16 @@
-/* Pane workspace: split panes are the STOCK conversation column inside a
-   focus-grabbing frame. Horizontal neighbours touch through the divider's
-   own 6px grid track; the frame padding (8px) owns the outer margins, and
-   the inter-pane gap is the divider's 6px in BOTH directions (user ruling:
-   pane-to-pane spacing must match everywhere). The frame border marks
-   focus: quiet edge unfocused, DeepSeek brand blue when focused. */
+/* Pane workspace: the stock conversation column split flat like the docked
+   right sidebar — full-bleed panes meet at a hairline divider (SplitContainer)
+   with no outer padding, no card border and no rounded card surface. */
 .host {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 8px;
 }
 
 /* The single full-bleed surface: transparent wrapper carrying the session
    drag & drop (the FIRST split) — visually identical to the plain stock
-   conversation, no border, no padding. --drop-pad tells the drop-zone
-   overlay to inset from the outer edges by the split tree's host padding
-   (8px), so the highlight lands where the pane border appears after the
-   split. */
+   conversation, no border, no padding, no inset. */
 .singleSurface {
   position: relative;
   display: flex;
@@ -25,13 +18,10 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  --drop-pad: 8px;
 }
 
-/* One pane: the full stock conversation (its own header included) with a
-   focus border. The border (not outline) stays visible under the sticky
-   composer: content lives inside the border box, so the composer can never
-   cover the pane's edge. position: relative anchors the drop-zone overlay. */
+/* One pane: the full stock conversation (its own header included), flat
+   against its neighbour. position: relative anchors the drop-zone overlay. */
 .pane {
   position: relative;
   display: flex;
@@ -39,10 +29,7 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  border-radius: 10px;
   overflow: hidden;
-  background: var(--dsw-alias-bg-base);
-  border: 1px solid var(--dsw-alias-border-l2);
 }
 
 .pane > * {
@@ -51,15 +38,11 @@
   min-height: 0;
 }
 
-.pane[data-focused] {
-  border-color: var(--dsw-static-deepseek-500);
-}
+/* Focus is tracked in the store (and mirrored by the sidebar selection); the
+   split itself stays chrome-free like the right sidebar's docked panes. */
 
-/* Fullscreen: one pane fills the whole column while the split tree stays
-   intact (leaving fullscreen restores every pane exactly). No frame chrome —
-   the focused pane IS the column, so a border would read as a seam. The
-   doubled class keeps this at the same specificity as .pane[data-focused]
-   and wins by being later, so the focused pane shows no blue ring. */
+/* Fullscreen: one pane fills the column while the split tree stays intact
+   (leaving fullscreen restores every pane exactly). */
 .fullscreenHost {
   position: relative;
   display: flex;
@@ -67,12 +50,6 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-
-.pane.paneFullscreen {
-  border-color: transparent;
-  border-radius: 0;
-  background: transparent;
 }
 
 /* New-conversation pane title bar: the core hides its header while a session is

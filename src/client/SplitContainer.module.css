@@ -1,5 +1,5 @@
-/* Split-pane host: one full-bleed surface (the sidebar-fused conversation
-   color field continues through every pane). */
+/* Split-pane host: one full-bleed surface matching the docked right
+   sidebar's split. Panes meet at a hairline rather than a card gap. */
 .host {
   display: flex;
   flex: 1;
@@ -7,9 +7,9 @@
   min-height: 0;
 }
 
-/* One split level: a 3-track grid (side | divider | side). The grid template
-   is owned inline by SplitView so a drag can rewrite it without store
-   traffic; this sheet only shapes the tracks' min constraints. */
+/* One split level: a 3-track grid (side | 0px divider | side). The grid
+   template is owned inline by SplitView so a drag can rewrite it without
+   store traffic. */
 .split {
   display: grid;
   flex: 1;
@@ -29,29 +29,88 @@
   min-height: 0;
 }
 
-/* The divider is an independent grid item whose own width/height + negative
-   margins widen its hit area over the visual 6px gap (PiUI model).
-   It paints NOTHING — at rest or on hover. That is the core's own convention
-   for column resize: AppFrame.module.css states "No handle draws a visible
-   pill", and its handle carries only `cursor: col-resize`. An earlier hover /
-   focus fill here (interactive-bg-hover) read as a ghost-white band the core
-   never shows. Keyboard focus keeps a thin brand outline so the arrow-key
-   adjustment stays visible (the core's handles are not focusable at all). */
+/* The divider owns no layout room (0px track): a 0.5px hairline sits on the
+   seam, an 8px hit area extends 4px over each neighbour, and hover reveals
+   the same thin grip the right sidebar's dockkit split shows. Direction
+   selectors are child-scoped so a nested split keeps its own orientation. */
 .divider {
   position: relative;
   z-index: 1;
   touch-action: none;
   cursor: col-resize;
-  background: transparent;
   outline: none;
 }
 
-.split[data-direction='vertical'] .divider {
+.split[data-direction='vertical'] > .divider {
   cursor: row-resize;
 }
 
-.divider:focus-visible {
-  outline: 2px solid var(--dsw-static-deepseek-500);
-  outline-offset: -1px;
-  border-radius: 2px;
+.divider::before,
+.divider::after {
+  content: '';
+  position: absolute;
+}
+
+.divider::before {
+  background: var(--dsw-alias-border-l4);
+  pointer-events: none;
+}
+
+.split[data-direction='horizontal'] > .divider::before {
+  top: 0;
+  bottom: 0;
+  left: -0.25px;
+  width: 0.5px;
+}
+
+.split[data-direction='vertical'] > .divider::before {
+  left: 0;
+  right: 0;
+  top: -0.25px;
+  height: 0.5px;
+}
+
+.divider::after {
+  opacity: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  transition: opacity 120ms ease-out;
+}
+
+.split[data-direction='horizontal'] > .divider::after {
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  right: -4px;
+  background-image: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent);
+  background-size: 1px 100%;
+}
+
+.split[data-direction='vertical'] > .divider::after {
+  left: 0;
+  right: 0;
+  top: -4px;
+  bottom: -4px;
+  background-image: linear-gradient(to right, transparent, var(--dsw-alias-label-caption) 50%, transparent);
+  background-size: 100% 1px;
+}
+
+@media (hover: hover) {
+  .divider:hover::after {
+    opacity: 1;
+  }
+}
+
+.divider:focus-visible::before {
+  background: var(--dsw-static-deepseek-500);
+}
+
+.split[data-direction='horizontal'] > .divider:focus-visible::before {
+  left: -1px;
+  width: 2px;
+}
+
+.split[data-direction='vertical'] > .divider:focus-visible::before {
+  top: -1px;
+  height: 2px;
 }

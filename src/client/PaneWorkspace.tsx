@@ -299,7 +299,7 @@ function PaneSurface(props: PaneSurfaceProps & { single?: boolean; focused?: boo
   }
   return (
     <div
-      className={fullscreen ? `${css.pane} ${css.paneFullscreen}` : css.pane}
+      className={css.pane}
       data-focused={focused || undefined}
       onPointerDown={() => {
         actions.focusPane(leaf.id)

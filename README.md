@@ -38,10 +38,10 @@ DSH 对话分屏插件：把主对话列分成多个窗格，每个窗格绑定�
 
 ### 从 GitHub Release 安装（推荐）
 
-把 `v1.0.2` / `1.0.2` 换成你需要的版本：
+把 `v1.0.3` / `1.0.3` 换成你需要的版本：
 
 ```sh
-dsh plugin --profile <profile> add https://github.com/lehhair/dsh-split-panes/releases/download/v1.0.2/dsh-external-dsh-split-panes-1.0.2.tgz
+dsh plugin --profile <profile> add https://github.com/lehhair/dsh-split-panes/releases/download/v1.0.3/dsh-external-dsh-split-panes-1.0.3.tgz
 ```
 
 Release 里的 tarball 已带编译好的 `lib/`，不需要本地构建；资产名是 npm pack 的

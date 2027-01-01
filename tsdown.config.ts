@@ -2,11 +2,12 @@
  * Build for dsh-split-panes (DSH 0.4.0): a Node half with declarations plus a
  * browser half (lib/client.js) wrapped for the harness client-plugin loader.
  * The browser half leaves the module-table externals to require() and inlines
- * everything else; CSS Modules compile through lightningcss into a
- * <style data-plugin> tag injected at factory execution (removed on unload).
+ * everything else; CSS Modules compile through lightningcss and are declared
+ * through the module registration's `meta.stylesheets` so DSH's DocumentStyles
+ * owns them (refreshed on HMR, removed with the record on unload).
  */
-import { readFile } from 'node:fs/promises'
-import { basename, dirname, relative, resolve, sep } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { transform } from 'lightningcss'
 import type { UserConfig } from 'tsdown'
@@ -39,6 +40,44 @@ const CLIENT_EXTERNALS = [
 const CSS_VIRTUAL_PREFIX = '\0dsh-css:'
 const CSS_VIRTUAL_SUFFIX = '.mjs'
 
+interface CompiledCss {
+  css: string
+  classMap: Record<string, string>
+}
+
+/** Compile one CSS Module with the stable, repo-relative path used for its hash and registration key. */
+function compileCss(stableName: string): CompiledCss {
+  const source = readFileSync(resolve(PLUGIN_ROOT, stableName))
+  const { code, exports: cssExports } = transform({
+    filename: stableName,
+    code: source,
+    cssModules: { pattern: '[hash]_[local]' },
+    minify: true,
+  })
+  const classMap: Record<string, string> = {}
+  const exports0 = cssExports ?? {}
+  for (const local of Object.keys(exports0).sort()) classMap[local] = exports0[local]!.name
+  return { css: code.toString(), classMap }
+}
+
+/** Scan the client source tree: the registration metadata needs every stylesheet before JS runs. */
+function collectCss(dir: string, out: Map<string, CompiledCss>): Map<string, CompiledCss> {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const abs = resolve(dir, entry.name)
+    if (entry.isDirectory()) collectCss(abs, out)
+    else if (entry.name.endsWith('.module.css')) {
+      const stableName = stableId(abs)
+      out.set(stableName, compileCss(stableName))
+    }
+  }
+  return out
+}
+
+const CSS_MODULES = collectCss(resolve(PLUGIN_ROOT, 'src/client'), new Map())
+const STYLESHEETS_LITERAL = [...CSS_MODULES]
+  .map(([path, { css }]) => `${JSON.stringify(path)}: { text: () => ${JSON.stringify(css)} }`)
+  .join(', ')
+
 export default [
   {
     entry: { index: 'src/index.ts' },
@@ -70,37 +109,15 @@ export default [
       async load(virtualId: string) {
         if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
         const stableName = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
-        const fileId = resolve(PLUGIN_ROOT, stableName)
-        this.addWatchFile(fileId)
-        const source = await readFile(fileId)
-        const { code, exports: cssExports } = transform({
-          filename: stableName,
-          code: source,
-          cssModules: { pattern: '[hash]_[local]' },
-          minify: true,
-        })
-        const classMap: Record<string, string> = {}
-        const exports0 = cssExports ?? {}
-        for (const local of Object.keys(exports0).sort()) classMap[local] = exports0[local]!.name
-        const tagId = `${PLUGIN_ID}/${basename(fileId)}`
-        return [
-          `const css = ${JSON.stringify(code.toString())};`,
-          `const tagId = ${JSON.stringify(tagId)};`,
-          `if (typeof document !== 'undefined' && document.querySelector('style[data-plugin-css=' + JSON.stringify(tagId) + ']') === null) {`,
-          `  const tag = document.createElement('style');`,
-          `  tag.dataset.plugin = ${JSON.stringify(PLUGIN_ID)};`,
-          `  tag.dataset.pluginCss = tagId;`,
-          `  tag.textContent = css;`,
-          `  document.head.appendChild(tag);`,
-          `}`,
-          `export default ${JSON.stringify(classMap)};`,
-        ].join('\n')
+        this.addWatchFile(resolve(PLUGIN_ROOT, stableName))
+        const compiled = CSS_MODULES.get(stableName) ?? compileCss(stableName)
+        return `export default ${JSON.stringify(compiled.classMap)};`
       },
     }],
     outputOptions: {
       entryFileNames: 'client.js',
-      banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, factory: (require) => {`,
-      footer: `return module.exports; } });`,
+      banner: `(() => { const __stylesheets = { ${STYLESHEETS_LITERAL} }; const __meta = { stylesheets: __stylesheets }; window.__ModuleLoader__.load({ id: ${JSON.stringify(PLUGIN_ID)}, meta: () => __meta, factory: (require) => {`,
+      footer: `return module.exports; } }); })();`,
       intro: 'var module = { exports: {} }; var exports = module.exports;',
     },
   },

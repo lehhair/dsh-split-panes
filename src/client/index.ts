@@ -72,6 +72,13 @@ export const inject = ['slots', 'locale', 'sessions', 'uiSession']
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {
+  // Pre-1.0.3 builds injected CSS as manual <style data-plugin-css> tags that
+  // DSH's DocumentStyles never owned, so they survived HMR with stale rules.
+  // Styles now ride module meta.stylesheets; drop any legacy tags on load.
+  if (typeof document !== 'undefined') {
+    for (const tag of document.querySelectorAll('style[data-plugin-css^="@dsh-external/dsh-split-panes/"]')) tag.remove()
+  }
+
   const paneStore = createPaneLayoutStore().create()
   const paneActions = paneStore.actions
   const paneTree = (): PaneLayoutState => paneStore.getSnapshot()
